@@ -39,6 +39,7 @@
                 <div class="card-body">
                     <div class="alert alert-info">
                         Esta es la única importación de remisiones del sistema. El archivo se procesa una sola vez y alimenta automáticamente los datos de OT/Logística y los movimientos de Redistribución que tengan coincidencia.
+                        Los artículos del proveedor 408 — MARIA AMELIA PIRELLI se incorporan automáticamente al catálogo de María Pirelli. Al volver a importar, se actualizan las remisiones existentes y se reparan sus vínculos pendientes.
                     </div>
 
                     <div class="form-group">

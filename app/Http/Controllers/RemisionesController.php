@@ -105,6 +105,8 @@ class RemisionesController extends Controller
                 . 'Líneas: ' . $import->getProcesadas()
                 . ' | Nuevas OT/logística: ' . $import->getInsertadas()
                 . ' | Actualizadas OT/logística: ' . $import->getActualizadas()
+                . ' | Sin cambios OT/logística: ' . $import->getSinCambios()
+                . ' | Códigos nuevos de María Pirelli: ' . $import->getCodigosMariaPirelliNuevos()
                 . ' | Vinculadas a OT: ' . $import->getVinculadasOt()
                 . ' | Vinculadas a logística: ' . $import->getVinculadas()
                 . ' | Redistribución procesadas: ' . $redisImport->getProcesadas()
@@ -117,6 +119,12 @@ class RemisionesController extends Controller
                 . ' | Redistribución errores: ' . $redisImport->getErrores()
                 . ' | Omitidas: ' . $import->getOmitidas()
                 . ' | Tiempo total: ' . $tiempo . '.';
+
+            $sinDatosPirelli = $import->resumen()['maria_pirelli_codigos_sin_datos'];
+            if ($sinDatosPirelli) {
+                $mensaje .= ' María Pirelli: completá fecha, descripción, costo y precio para los códigos '
+                    . implode(', ', array_slice($sinDatosPirelli, 0, 15)) . '.';
+            }
 
             Log::info('FIN IMPORTACION CENTRAL REMISIONES', [
                 'lineas' => $import->getProcesadas(),

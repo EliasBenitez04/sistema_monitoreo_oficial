@@ -83,6 +83,105 @@ class LogisticaRemisionesImportTest extends TestCase
         return $import;
     }
 
+    public function test_asocia_maria_pirelli_por_proveedor_y_repara_el_catalogo_al_reimportar(): void
+    {
+        $fila = $this->fila([
+            'cod_articulo' => "'MCP26333", 'cod_proveedor' => 408,
+            'proveedor' => 'MARIA AMELIA PIRELLI', 'linea' => 'NENA',
+            'fecha_remision' => '30-nov-26', 'fecha_creacion' => '17-nov-26',
+            'artiuclo' => 'MOÑO COLETA', 'cantidad' => 12,
+        ]);
+        // El historial puede haberse importado antes de instalar el módulo.
+        $this->importar([$fila]);
+        (require database_path('migrations/2026_11_18_090000_create_maria_pirelli_articulos_table.php'))->up();
+        $import = $this->importar([$fila]);
+        $this->assertDatabaseCount('ot_logistica_remisiones', 1);
+        $this->assertDatabaseHas('maria_pirelli_articulos', [
+            'codigo' => 'MCP26333', 'descripcion' => 'MOÑO COLETA', 'linea' => 'NENA',
+            'costo_unitario' => 18000, 'precio_venta' => 39000, 'fecha_envio' => '2026-11-30',
+        ]);
+        $this->assertSame(1, $import->getCodigosMariaPirelliNuevos());
+        DB::table('maria_pirelli_articulos')->update(['precio_venta' => 45000]);
+        $repetida = $this->importar([$fila]);
+        $this->assertSame(0, $repetida->getCodigosMariaPirelliNuevos());
+        $this->assertDatabaseCount('maria_pirelli_articulos', 1);
+        $this->assertDatabaseHas('maria_pirelli_articulos', ['codigo' => 'MCP26333', 'precio_venta' => 45000]);
+    }
+
+    public function test_no_asocia_otro_proveedor_y_admite_el_nombre_cuando_falta_su_codigo(): void
+    {
+        (require database_path('migrations/2026_11_18_090000_create_maria_pirelli_articulos_table.php'))->up();
+        $this->importar([
+            $this->fila(['cod_articulo' => 'MP-OTRO', 'cod_proveedor' => 99, 'proveedor' => 'OTRO']),
+            $this->fila(['cod_articulo' => 'MP-NOMBRE', 'proveedor' => ' María Amelia Pirelli ']),
+            $this->fila(['cod_articulo' => 'MP-SIN-DATOS', 'cod_proveedor' => 408, 'costounitario' => null]),
+        ]);
+        $this->assertDatabaseCount('maria_pirelli_articulos', 1);
+        $this->assertDatabaseHas('maria_pirelli_articulos', ['codigo' => 'MP-NOMBRE']);
+    }
+
+    public function test_actualiza_el_aviso_si_un_bloque_posterior_completa_los_datos_del_proveedor(): void
+    {
+        (require database_path('migrations/2026_11_18_090000_create_maria_pirelli_articulos_table.php'))->up();
+        $fila = $this->fila(['cod_articulo' => 'MCP26333', 'cod_proveedor' => 408, 'costounitario' => null]);
+        $import = $this->importar([$fila]);
+        $this->assertSame(['MCP26333'], $import->resumen()['maria_pirelli_codigos_sin_datos']);
+        $import->collection(collect([array_merge($fila, ['costounitario' => 18000])]));
+        $this->assertSame([], $import->resumen()['maria_pirelli_codigos_sin_datos']);
+        $this->assertSame(1, $import->getCodigosMariaPirelliNuevos());
+    }
+
+    public function test_importa_fechas_en_espanol_sin_perder_agosto_ni_el_ultimo_dia_de_noviembre(): void
+    {
+        $this->importar([
+            $this->fila(['numero_remision' => 'agosto', 'fecha_remision' => '31-ago-26',
+                'fecha_creacion' => '22-ene-26', 'fecha_recepcion' => '01-sep-26']),
+            $this->fila(['numero_remision' => 'noviembre', 'fecha_remision' => '30-nov-26',
+                'fecha_creacion' => '25-nov-26', 'fecha_recepcion' => null]),
+        ]);
+        $this->assertDatabaseHas('ot_logistica_remisiones', ['numero_remision' => 'agosto',
+            'fecha_remision' => '2026-08-31', 'fecha_creacion' => '2026-01-22', 'fecha_recepcion' => '2026-09-01']);
+        $this->assertDatabaseHas('ot_logistica_remisiones', ['numero_remision' => 'noviembre',
+            'fecha_remision' => '2026-11-30', 'fecha_recepcion' => null, 'estado' => 'EN_TRANSITO']);
+    }
+
+    public function test_reconoce_ot_30916_con_cero_inicial_o_codigo_completo_y_repara_el_vinculo(): void
+    {
+        foreach (['60617897', '060617897VD04', '060617897'] as $codigoOt) {
+            DB::table('ot')->where('id_ot', 1)->update(['nro_ot' => 30916, 'codigo' => $codigoOt]);
+            DB::table('ot_logistica_remisiones')->delete();
+            $fila = $this->fila(['cod_articulo' => "'060617897VD04", 'fecha_remision' => '03-nov-26']);
+            $this->importar([$fila]);
+            $this->assertDatabaseHas('ot_logistica_remisiones', [
+                'codigo' => '060617897VD04', 'id_ot' => 1, 'id_logistica_detalle' => 1,
+            ]);
+            DB::table('ot_logistica_remisiones')->update(['id_ot' => null,
+                'id_trazabilidad' => null, 'id_logistica_detalle' => null]);
+            $repetida = $this->importar([$fila]);
+            $this->assertSame(1, $repetida->getActualizadas());
+            $this->assertDatabaseCount('ot_logistica_remisiones', 1);
+            $this->assertDatabaseHas('ot_logistica_remisiones', ['id_ot' => 1, 'id_logistica_detalle' => 1]);
+        }
+    }
+
+    public function test_reconoce_varias_remisiones_de_casa_central_sin_exigir_recepcion_ni_plan_logistico(): void
+    {
+        DB::table('ot')->where('id_ot', 1)->update(['nro_ot' => 30916, 'codigo' => '60617897']);
+        DB::table('ot_logistica_detalle')->delete();
+        $import = $this->importar([
+            $this->fila(['cod_articulo' => '060617897VD04', 'numero_remision' => '44180',
+                'fecha_remision' => '02-nov-26', 'cantidad' => 5]),
+            $this->fila(['cod_articulo' => '060617897VD06', 'numero_remision' => '44280',
+                'fecha_remision' => '30-nov-26', 'cantidad' => 7]),
+        ]);
+        $this->assertSame(2, $import->getVinculadasOt());
+        $this->assertSame(0, $import->getVinculadas());
+        $this->assertSame(12, (int) DB::table('ot_logistica_remisiones')->where('id_ot', 1)->sum('cantidad'));
+        $this->artisan('remisiones:diagnosticar', ['ot' => 30916])
+            ->expectsOutput('OT 30916 · Código guardado: 60617897 · Base: 060617897')
+            ->assertExitCode(0);
+    }
+
     private function archivo(array $filas, string $tipo = 'Csv', ?string $nombre = null): UploadedFile
     {
         $libro = new Spreadsheet();
@@ -409,6 +508,24 @@ class LogisticaRemisionesImportTest extends TestCase
             $this->assertDatabaseCount('ot_logistica_remisiones', 0);
             $this->assertSame(0, $import->getInsertadas());
             $this->assertSame(0, $import->getProcesadas());
+        }
+    }
+
+    public function test_error_de_remision_revierte_tambien_el_catalogo_pirelli_y_sus_contadores(): void
+    {
+        (require database_path('migrations/2026_11_18_090000_create_maria_pirelli_articulos_table.php'))->up();
+        DB::statement("CREATE TRIGGER fallar_pirelli BEFORE INSERT ON ot_logistica_remisiones
+            BEGIN SELECT RAISE(ABORT, 'fallo simulado'); END");
+        $import = new ControlTerminacionRemisionImport();
+        try {
+            $import->collection(collect([$this->fila([
+                'cod_articulo' => 'MCP26333', 'cod_proveedor' => 408,
+            ])]));
+            $this->fail('La escritura de la remisión debía fallar.');
+        } catch (\Illuminate\Database\QueryException $e) {
+            $this->assertDatabaseCount('maria_pirelli_articulos', 0);
+            $this->assertDatabaseCount('ot_logistica_remisiones', 0);
+            $this->assertSame(0, $import->getCodigosMariaPirelliNuevos());
         }
     }
 

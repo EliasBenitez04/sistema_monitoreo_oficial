@@ -2,6 +2,8 @@
 
 namespace App\Imports;
 
+use App\Services\MariaPirelliRemisionesService;
+use App\Support\CodigoRemision;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -36,6 +38,9 @@ class ControlTerminacionRemisionImport implements ToCollection, WithHeadingRow, 
     private $asignadoImportacion = [];
     private $catalogoSucursales;
     private $conAccesorios;
+    private $conMariaPirelli;
+    private $codigosMariaPirelliNuevos = 0;
+    private $codigosMariaPirelliSinDatos = [];
     private $onProgreso;
     private $inicio;
 
@@ -426,7 +431,7 @@ class ControlTerminacionRemisionImport implements ToCollection, WithHeadingRow, 
         $contadores = [];
         foreach (['procesadas', 'insertadas', 'actualizadas', 'sinCambios', 'cantidadesCorregidas',
             'duplicadas', 'leidas', 'vinculadas', 'vinculadasOt', 'sinVincular', 'sinOt',
-            'omitidas', 'documentosEstado'] as $propiedad) {
+            'omitidas', 'documentosEstado', 'codigosMariaPirelliNuevos', 'codigosMariaPirelliSinDatos'] as $propiedad) {
             $contadores[$propiedad] = $this->{$propiedad};
         }
         try {
@@ -448,6 +453,20 @@ class ControlTerminacionRemisionImport implements ToCollection, WithHeadingRow, 
 
         if ($filas->isEmpty()) {
             return;
+        }
+
+        // Se ejecuta también al reimportar líneas sin cambios: el catálogo
+        // puede haberse instalado después de cargar el historial de ENVIOS.
+        $this->conMariaPirelli ??= Schema::hasTable('maria_pirelli_articulos');
+        if ($this->conMariaPirelli) {
+            $catalogo = (new MariaPirelliRemisionesService())->incorporar($filas);
+            $this->codigosMariaPirelliNuevos += $catalogo['nuevos'];
+            foreach ($catalogo['reconocidos'] as $codigo) {
+                unset($this->codigosMariaPirelliSinDatos[$codigo]);
+            }
+            foreach ($catalogo['sin_datos'] as $codigo) {
+                $this->codigosMariaPirelliSinDatos[$codigo] = true;
+            }
         }
 
         $existentes = $this->precargarExistentes($filas);
@@ -728,6 +747,9 @@ class ControlTerminacionRemisionImport implements ToCollection, WithHeadingRow, 
 
                 'precio_venta' => $this->decimalONull($row['precioventa'] ?? null),
                 'costo_unitario' => $this->decimalONull($row['costounitario'] ?? null),
+                'cod_proveedor' => $this->enteroONull($row['cod_proveedor'] ?? null),
+                'proveedor' => trim((string) ($row['proveedor'] ?? '')),
+                'linea' => trim((string) ($row['linea'] ?? '')) ?: null,
             ]);
         }
 
@@ -806,7 +828,7 @@ class ControlTerminacionRemisionImport implements ToCollection, WithHeadingRow, 
                 ->join('ot as o', 'o.id_ot', '=', 'd.id_ot')
                 ->join('ot_trazabilidad as t', 't.id_trazabilidad', '=', 'd.id_trazabilidad')
                 ->whereIn(
-                    DB::raw("UPPER(REPLACE(TRIM(o.codigo), '''', ''))"),
+                    DB::raw(CodigoRemision::baseSql('o.codigo')),
                     $bloqueCodigos->all()
                 )
                 ->whereRaw("UPPER(TRIM(t.proceso)) LIKE '%LOGISTICA%'")
@@ -871,7 +893,7 @@ class ControlTerminacionRemisionImport implements ToCollection, WithHeadingRow, 
                         ->where('pt.proceso', '=', 'TERMINACION - PRODUCTO TERMINADO');
                 })
                 ->whereIn(
-                    DB::raw("UPPER(REPLACE(TRIM(o.codigo), '''', ''))"),
+                    DB::raw(CodigoRemision::baseSql('o.codigo')),
                     $bloqueCodigos->all()
                 )
                 ->select(
@@ -1374,11 +1396,7 @@ class ControlTerminacionRemisionImport implements ToCollection, WithHeadingRow, 
      */
     private function normalizarCodigoCompleto($valor)
     {
-        $codigo = strtoupper(trim((string) $valor));
-        $codigo = ltrim($codigo, "'’`");
-        $codigo = preg_replace('/\\s+/u', '', $codigo);
-
-        return $codigo ?: '';
+        return CodigoRemision::completo($valor);
     }
 
     /**
@@ -1397,21 +1415,7 @@ class ControlTerminacionRemisionImport implements ToCollection, WithHeadingRow, 
      */
     private function normalizarCodigoBase($valor)
     {
-        $codigo = $this->normalizarCodigoCompleto($valor);
-
-        /*
-         * Si Excel convirtió 050617600 en 50617600, recuperamos el cero
-         * inicial porque los códigos base de OT son de 9 dígitos.
-         */
-        if (preg_match('/^(\\d{1,9})$/', $codigo)) {
-            return str_pad($codigo, 9, '0', STR_PAD_LEFT);
-        }
-
-        if (preg_match('/^(\\d{9})/', $codigo, $coincidencia)) {
-            return $coincidencia[1];
-        }
-
-        return $codigo;
+        return CodigoRemision::base($valor);
     }
 
     private function enteroONull($valor)
@@ -1487,7 +1491,20 @@ class ControlTerminacionRemisionImport implements ToCollection, WithHeadingRow, 
 
         $texto = trim((string) $valor);
 
-        foreach (['d/m/Y', 'Y-m-d', 'd-m-Y', 'm/d/Y'] as $formato) {
+        // ENVIOS exporta fechas como 22-ene-26 y 31-ago-26. Carbon::parse
+        // acepta los meses ingleses, pero no todas las abreviaturas españolas.
+        $meses = [
+            'ene' => 'jan', 'enero' => 'january', 'febrero' => 'february',
+            'marzo' => 'march', 'abr' => 'apr', 'abril' => 'april', 'mayo' => 'may',
+            'junio' => 'june', 'julio' => 'july', 'ago' => 'aug', 'agosto' => 'august',
+            'sept' => 'sep', 'septiembre' => 'september', 'octubre' => 'october',
+            'noviembre' => 'november', 'dic' => 'dec', 'diciembre' => 'december',
+        ];
+        $texto = preg_replace_callback('/[a-z]+/i', function ($coincidencia) use ($meses) {
+            return $meses[strtolower($coincidencia[0])] ?? $coincidencia[0];
+        }, $texto);
+
+        foreach (['d-M-y', 'd-M-Y', 'd/m/Y', 'Y-m-d', 'd-m-Y', 'm/d/Y'] as $formato) {
             try {
                 $fecha = Carbon::createFromFormat($formato, $texto);
 
@@ -1543,6 +1560,11 @@ class ControlTerminacionRemisionImport implements ToCollection, WithHeadingRow, 
         return $this->cantidadesCorregidas;
     }
 
+    public function getCodigosMariaPirelliNuevos(): int
+    {
+        return $this->codigosMariaPirelliNuevos;
+    }
+
     public function resumen(): array
     {
         return [
@@ -1552,6 +1574,8 @@ class ControlTerminacionRemisionImport implements ToCollection, WithHeadingRow, 
             'actualizadas' => $this->actualizadas,
             'sin_cambios' => $this->sinCambios,
             'cantidades_corregidas' => $this->cantidadesCorregidas,
+            'maria_pirelli_codigos_nuevos' => $this->codigosMariaPirelliNuevos,
+            'maria_pirelli_codigos_sin_datos' => array_keys($this->codigosMariaPirelliSinDatos),
             'duplicadas' => $this->duplicadas,
             'omitidas' => $this->omitidas,
             'vinculadas_ot' => $this->vinculadasOt,

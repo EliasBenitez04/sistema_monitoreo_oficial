@@ -3776,6 +3776,7 @@ class ControlTerminacionController extends Controller
                 . ' | Nuevas: ' . $import->getInsertadas()
                 . ' | Actualizadas: ' . $import->getActualizadas()
                 . ' | Sin cambios: ' . $import->getSinCambios()
+                . ' | Códigos nuevos de María Pirelli: ' . $import->getCodigosMariaPirelliNuevos()
                 . ' | Cantidades corregidas: ' . $import->getCantidadesCorregidas()
                 . ' | Vinculadas a OT: ' . $import->getVinculadasOt()
                 . ' | Vinculadas a logística: ' . $import->getVinculadas()
@@ -3783,6 +3784,11 @@ class ControlTerminacionController extends Controller
                 . ' | Sin OT: ' . $import->getSinOt()
                 . ' | Omitidas: ' . $import->getOmitidas()
                 . ' | Tiempo: ' . $segundos . ' s.';
+
+            if ($resumen['maria_pirelli_codigos_sin_datos']) {
+                $mensaje .= ' María Pirelli: completá fecha, descripción, costo y precio para los códigos '
+                    . implode(', ', array_slice($resumen['maria_pirelli_codigos_sin_datos'], 0, 15)) . '.';
+            }
 
             if ($request->expectsJson()) {
                 return response()->json([
