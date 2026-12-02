@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Schema;
 use Maatwebsite\Excel\Facades\Excel;
 use Carbon\Carbon;
 use App\Services\LogisticaConciliacionService;
+use App\Services\SeguimientoDiarioTerminacionService;
 use App\Support\ConfirmacionTupi;
 
 class SeguimientoPedidoController extends Controller
@@ -23,6 +24,11 @@ class SeguimientoPedidoController extends Controller
         $this->conciliacionService = $conciliacionService;
         $this->middleware('auth');
         $this->middleware('permission:ot dashboard');
+    }
+
+    public function seguimientoDiario(Request $request)
+    {
+        return app(SeguimientoDiarioTerminacionService::class)->mostrar($request, true);
     }
 
     public function index(Request $request)

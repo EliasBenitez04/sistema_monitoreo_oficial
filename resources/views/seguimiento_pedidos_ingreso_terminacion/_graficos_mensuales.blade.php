@@ -1,4 +1,4 @@
-{{-- Gráficos mensuales de salidas TERMINACION - TERMINACION (pedidos IT).
+{{-- Gráficos mensuales de salidas {{ $procesoControl }} (pedidos {{ $prefijoPedido }}).
     Se reutiliza la presentación del dashboard Producción sin compartir sus datos. --}}
 <style>
 .prod-section-card {
@@ -216,8 +216,8 @@
             <div class="card prod-section-card prod-chart-card" id="ingresoTerminacionGraficos">
                 <div class="card-header d-flex align-items-center justify-content-between flex-wrap">
                     <div>
-                        <strong><i class="fas fa-chart-pie text-primary mr-2"></i>Gráficos de Ingreso Terminación</strong>
-                        <div class="prod-chart-caption font-weight-normal mt-1">Comparación de salidas T-T contra el
+                        <strong><i class="fas fa-chart-pie text-primary mr-2"></i>Gráficos de {{ $tituloControl }}</strong>
+                        <div class="prod-chart-caption font-weight-normal mt-1">Comparación de salidas {{ $siglaProceso }} contra el
                             promedio diario y seguimiento de la proyección del mes.</div>
                     </div>
                     <div id="prodFiltroTipoDia" class="d-flex align-items-center flex-wrap prod-day-filter ml-auto mr-2"
@@ -256,29 +256,29 @@
                         </div>
                         <div class="prod-chart-legend">
                             <span><span class="prod-chart-key" style="background:#3d91c2"></span><span
-                                    id="prodLeyendaAzul">Prendas remitidas a TERMINACION - TERMINACION</span></span>
+                                    id="prodLeyendaAzul">Prendas remitidas a {{ $procesoControl }}</span></span>
                             <span><span class="prod-chart-key" style="background:#c8ced8"></span><span
                                     id="prodLeyendaGris">Promedio por día hábil hasta esa fecha</span></span>
                         </div>
                         <div class="prod-chart-scroll">
                             <div class="prod-chart-canvas">
                                 <svg id="prodGraficoAreaSvg" class="prod-chart-svg" viewBox="0 0 960 350" role="img"
-                                    aria-label="Prendas enviadas a TERMINACION - TERMINACION por día comparadas con el promedio por día hábil"></svg>
+                                    aria-label="Prendas enviadas a {{ $procesoControl }} por día comparadas con el promedio por día hábil"></svg>
                                 <div class="prod-chart-tooltip" id="prodGraficoTooltip" hidden></div>
                             </div>
                         </div>
-                        <p id="prodDescripcionGrafico" class="small text-muted text-center mb-0 mt-2">Azul: prendas que salieron a TERMINACION - TERMINACION. Gris: promedio acumulado por día hábil. Hábil muestra lunes a viernes; No hábil incluye sábados y domingos.</p>
+                        <p id="prodDescripcionGrafico" class="small text-muted text-center mb-0 mt-2">Azul: prendas que salieron a {{ $procesoControl }}. Gris: promedio acumulado por día hábil. Hábil muestra lunes a viernes; No hábil incluye sábados y domingos.</p>
                         <div id="prodNotaEscala" class="prod-chart-zoom-note d-none">Escala vertical ampliada para
                             apreciar las variaciones de la proyección; el eje no comienza en cero.</div>
                     </div>
                     <div id="prodGraficoDonut" class="d-none">
                         <svg id="prodGraficoDonutSvg" class="prod-chart-donut-svg" viewBox="0 0 280 280" role="img"
-                            aria-label="Prendas enviadas a TERMINACION - TERMINACION con pedido IT y sin pedido IT"></svg>
+                            aria-label="Prendas enviadas a {{ $procesoControl }} con pedido {{ $prefijoPedido }} y sin pedido {{ $prefijoPedido }}"></svg>
                         <div class="prod-chart-donut-legend">
-                            <span><span class="prod-chart-key" style="background:#3d91c2"></span>Con pedido IT:
+                            <span><span class="prod-chart-key" style="background:#3d91c2"></span>Con pedido {{ $prefijoPedido }}:
                                 <strong>{{ number_format($resumenMensual->prendas_con_pedido, 0, ',', '.') }} prendas</strong>
                                 · {{ number_format($resumenMensual->ots_con_pedido, 0, ',', '.') }} OT distintas</span>
-                            <span><span class="prod-chart-key" style="background:#c8ced8"></span>Sin pedido IT:
+                            <span><span class="prod-chart-key" style="background:#c8ced8"></span>Sin pedido {{ $prefijoPedido }}:
                                 <strong>{{ number_format($resumenMensual->prendas_sin_pedido, 0, ',', '.') }} prendas</strong>
                                 · {{ number_format($resumenMensual->ots_sin_pedido, 0, ',', '.') }} OT distintas</span>
                         </div>
@@ -296,6 +296,10 @@
             const raiz = document.getElementById('ingresoTerminacionGraficos');
             if (!raiz) return;
 
+            const prefijoPedido = @json($prefijoPedido);
+            const siglaProceso = @json($siglaProceso);
+            const tituloControl = @json($tituloControl);
+            const procesoControl = @json($procesoControl);
             const registrosBase = @json($serieGraficaProduccion);
             let filtroDia = 'habil';
             let registros = registrosBase.filter(function(fila) {
@@ -361,7 +365,7 @@
 
                 const esDiario = modo === 'diario';
                 const azulTitulo = esDiario ?
-                    'Prendas enviadas a Terminación cada día' :
+                    'Prendas registradas en ' + tituloControl + ' cada día' :
                     'Proyección al cierre calculada cada día';
                 const grisTitulo = esDiario ?
                     'Promedio acumulado por día hábil' :
@@ -370,11 +374,11 @@
                 document.getElementById('prodLeyendaGris').textContent = grisTitulo;
                 document.getElementById('prodNotaEscala').classList.toggle('d-none', esDiario);
                 document.getElementById('prodDescripcionGrafico').textContent = esDiario ?
-                    'Azul: ingreso diario al hito IT. Gris: promedio acumulado por día hábil. Hábil muestra lunes a viernes; No hábil incluye también sábados y domingos. No cambia los cálculos.' :
+                    'Azul: prendas registradas en ' + procesoControl + '. Gris: promedio acumulado por día hábil. Hábil muestra lunes a viernes; No hábil incluye también sábados y domingos. No cambia los cálculos.' :
                     'La línea azul indica la estimación de cada fecha visible y la gris la primera proyección con movimientos de ese tipo de día. La escala vertical ampliada está identificada.';
 
                 svg.setAttribute('aria-label', esDiario ?
-                    'Prendas ingresadas al hito de Salida a Terminación por fecha comparadas con el promedio acumulado diario' :
+                    'Prendas registradas en ' + procesoControl + ' por fecha comparadas con el promedio acumulado diario' :
                     'Proyección mensual histórica comparada con la primera proyección con movimiento');
 
                 if (!registros.length) {
@@ -413,7 +417,7 @@
 
                 if (esDiario) {
                     resumen([
-                        ['Salida T-T · ' + fechaCorta(ultimo.fecha), formato.format(produccion)],
+                        ['Salida ' + siglaProceso + ' · ' + fechaCorta(ultimo.fecha), formato.format(produccion)],
                         ['Fecha anterior visible', ayer === null ? '—' : formato.format(ayer)],
                         ['Diferencia vs ayer', numeroSignado(diferenciaDia),
                             diferenciaDia === null ? '' : (diferenciaDia > 0 ? 'positivo' : (diferenciaDia < 0 ?
@@ -619,7 +623,7 @@
                     const cambioPrendas = anteriorVisible === null ? null :
                         Number(fila.prendas) - Number(anteriorVisible.prendas);
                     const texto = esDiario ?
-                        fechaCorta(fila.fecha) + ' · Salida diaria T-T' +
+                        fechaCorta(fila.fecha) + ' · Salida diaria ' + siglaProceso +
                         '\nPrendas ingresadas: ' + formato.format(fila.prendas) +
                         '\nPromedio día hábil: ' + (fila.promedio === null ? '—' : formato.format(fila.promedio)) +
                         '\nFecha anterior visible: ' + (anteriorVisible === null ? '—' : formato.format(anteriorVisible
@@ -698,7 +702,7 @@
                             'stroke-dasharray': longitudCon + ' ' + (perimetro - longitudCon)
                         }));
                         segmentoP.appendChild(elementoSvg('title', {},
-                            'Con pedido IT: ' + formato.format(cantidadConP) + ' prendas'));
+                            'Con pedido ' + prefijoPedido + ': ' + formato.format(cantidadConP) + ' prendas'));
                         svg.appendChild(segmentoP);
                     }
                     if (longitudSin > 0) {
@@ -708,7 +712,7 @@
                             'stroke-dasharray': longitudSin + ' ' + (perimetro - longitudSin)
                         }));
                         segmentoSin.appendChild(elementoSvg('title', {},
-                            'Sin pedido IT: ' + formato.format(cantidadSinP) + ' prendas'));
+                            'Sin pedido ' + prefijoPedido + ': ' + formato.format(cantidadSinP) + ' prendas'));
                         svg.appendChild(segmentoSin);
                     }
                 }
@@ -727,7 +731,7 @@
                     'text-anchor': 'middle',
                     fill: '#718096',
                     'font-size': 14
-                }, total > 0 ? 'Con pedido IT' : 'Sin movimientos'));
+                }, total > 0 ? 'Con pedido ' + prefijoPedido : 'Sin movimientos'));
             }
 
             dibujarArea('diario');

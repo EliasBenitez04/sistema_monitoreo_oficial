@@ -12,6 +12,9 @@
                 <a href="{{ route('pedidos.index') }}" class="btn btn-dark shadow-sm mr-1">
                     <i class="fas fa-th-large mr-1"></i> PEDIDOS
                 </a>
+                <a href="{{ route('seguimiento-terminacion.seguimiento-diario') }}" class="btn btn-info shadow-sm mr-1">
+                    <i class="fas fa-calendar-check mr-1"></i> Seguimiento diario · Producto Terminado
+                </a>
                 @if($auditoriaPrivada)
                     <a href="{{ route('seguimiento-terminacion.informe-gerencial') }}" class="btn btn-danger shadow-sm">
                         <i class="fas fa-briefcase mr-1"></i> Informe gerencial
