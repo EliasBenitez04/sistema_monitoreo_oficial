@@ -1,4 +1,4 @@
-{{-- Consulta independiente del calendario: movimientos reales por OT, sin alterar KPI IT. --}}
+{{-- Consulta independiente del calendario: movimientos reales por OT, sin alterar KPI {{ $prefijoPedido }}. --}}
 <div id="resultado-busqueda-ot" class="mb-3">
     @if($errorOt)
         <div class="alert alert-warning it-day-alert mb-0">
@@ -11,6 +11,7 @@
             $conc = $consulta->conciliacion;
             $ultimoProceso = $consulta->ultimo_proceso;
             $ultimaRemision = $consulta->ultima_remision;
+            $primerHito = $productoTerminado ? $consulta->primer_producto_terminado : $consulta->primera_terminacion;
         @endphp
         <div class="card it-day-card shadow-sm">
             <div class="card-header bg-white d-flex justify-content-between align-items-center flex-wrap">
@@ -24,7 +25,7 @@
                     <div class="small text-muted">{{ $ot->codigo }} · {{ $ot->descripcion }}</div>
                 </div>
                 <a class="btn btn-outline-secondary btn-sm mt-2 mt-md-0"
-                   href="{{ route('seguimiento-ingreso-terminacion.seguimiento-diario', [
+                   href="{{ route($rutaBase . '.seguimiento-diario', [
                        'fecha' => $fechaControl->format('Y-m-d'),
                        'mes' => $mesControl->format('Y-m')
                    ]) }}">
@@ -47,11 +48,11 @@
                     </div>
                     <div class="col-lg-4 col-md-6 mb-2">
                         <div class="it-ot-search-kpi">
-                            <small>INGRESO A TERMINACIÓN (T-T)</small>
-                            <strong>{{ $consulta->primera_terminacion ? 'REGISTRADO' : 'SIN REGISTRO' }}</strong>
-                            <span>{{ $consulta->primera_terminacion
-                                ? \Carbon\Carbon::parse($consulta->primera_terminacion->fecha_proceso)->format('d/m/Y')
-                                : 'No se registró TERMINACION - TERMINACION' }}</span>
+                            <small>{{ $productoTerminado ? 'PASE A PRODUCTO TERMINADO (PT)' : 'INGRESO A TERMINACIÓN (T-T)' }}</small>
+                            <strong>{{ $primerHito ? 'REGISTRADO' : 'SIN REGISTRO' }}</strong>
+                            <span>{{ $primerHito
+                                ? \Carbon\Carbon::parse($primerHito->fecha_proceso)->format('d/m/Y')
+                                : 'No se registró ' . $procesoControl }}</span>
                         </div>
                     </div>
                     <div class="col-lg-4 col-md-12 mb-2">
@@ -113,19 +114,19 @@
                 </div>
 
                 <div class="border rounded p-3 mb-3">
-                    <strong class="d-block mb-2"><i class="fas fa-clipboard-list text-primary mr-1"></i>Pedidos IT asociados</strong>
+                    <strong class="d-block mb-2"><i class="fas fa-clipboard-list text-primary mr-1"></i>Pedidos {{ $prefijoPedido }} asociados</strong>
                     @forelse($consulta->pedidos as $pedidoOt)
                         <a class="btn btn-sm mb-1 {{ $pedidoOt->vigente ? 'btn-outline-success' : 'btn-outline-secondary' }}"
-                           href="{{ route('seguimiento-ingreso-terminacion.show', ['id' => $pedidoOt->id]) }}">
+                           href="{{ route($rutaBase . '.show', ['id' => $pedidoOt->id]) }}">
                             <strong>{{ $pedidoOt->nro_pedido }}</strong>
                             · {{ $pedidoOt->fecha_pedido ? \Carbon\Carbon::parse($pedidoOt->fecha_pedido)->format('d/m/Y') : 'Sin fecha' }}
                             · {{ $pedidoOt->vigente ? 'VIGENTE' : 'ANULADO / REEMPLAZADO' }}
                         </a>
                     @empty
-                        <span class="badge badge-warning p-2">SIN PEDIDO IT ASOCIADO</span>
+                        <span class="badge badge-warning p-2">SIN PEDIDO {{ $prefijoPedido }} ASOCIADO</span>
                     @endforelse
                     <div class="text-muted small mt-1">
-                        La asociación con pedidos IT es histórica; una salida anterior a la fecha del pedido no se considera justificada por ese pedido.
+                        La asociación con pedidos {{ $prefijoPedido }} es histórica; una salida anterior a la fecha del pedido no se considera justificada por ese pedido.
                     </div>
                 </div>
 

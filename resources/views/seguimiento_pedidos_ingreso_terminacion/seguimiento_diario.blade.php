@@ -5,19 +5,19 @@
 <div class="container-fluid it-day-shell">
     <div class="d-flex justify-content-between align-items-center flex-wrap">
         <div>
-            <div class="it-day-eyebrow">CONTROL DE PEDIDOS · INGRESO TERMINACIÓN</div>
+            <div class="it-day-eyebrow">CONTROL DE PEDIDOS · {{ mb_strtoupper($tituloControl) }}</div>
             <h1 class="it-day-title mb-1">
                 <i class="fas fa-calendar-check mr-2"></i>
-                Control mensual y diario de OT
+                {{ $productoTerminado ? 'Control mensual y diario de Producto Terminado' : 'Control mensual y diario de OT' }}
             </h1>
             <p class="text-muted mb-0">
                 Elegí una fecha para ver las OT que realmente salieron en
-                <strong>TERMINACION - TERMINACION</strong> y a qué pedido IT corresponden.
+                <strong>{{ $procesoControl }}</strong> y a qué pedido {{ $prefijoPedido }} corresponden.
             </p>
         </div>
 
         <div class="mt-2 mt-md-0">
-            <a href="{{ route('seguimiento-ingreso-terminacion.index') }}"
+            <a href="{{ route($rutaBase . '.index') }}"
                class="btn btn-outline-secondary">
                 <i class="fas fa-arrow-left mr-1"></i>
                 Volver
@@ -33,7 +33,7 @@
     <div class="card it-day-filter mb-3">
         <div class="card-body">
             <form method="GET"
-                  action="{{ route('seguimiento-ingreso-terminacion.seguimiento-diario') }}">
+                  action="{{ route($rutaBase . '.seguimiento-diario') }}">
                 <div class="row align-items-end">
                     <div class="col-lg-5 col-md-6 mb-2 mb-md-0">
                         <label class="small font-weight-bold mb-1">
@@ -67,7 +67,7 @@
                     </h5>
                     <p class="small text-muted mb-0">
                         Ingresá el número de OT para ver dónde se encuentra según sus registros,
-                        sus pedidos IT, todas las etapas de producción, el plan logístico,
+                        sus pedidos {{ $prefijoPedido }}, todas las etapas de producción, el plan logístico,
                         los envíos, devoluciones y las recepciones.
                     </p>
                 </div>
@@ -75,7 +75,7 @@
             </div>
 
             <form method="GET"
-                  action="{{ route('seguimiento-ingreso-terminacion.seguimiento-diario') }}#resultado-busqueda-ot">
+                  action="{{ route($rutaBase . '.seguimiento-diario') }}#resultado-busqueda-ot">
                 <input type="hidden" name="fecha" value="{{ $fechaControl->format('Y-m-d') }}">
                 <input type="hidden" name="mes" value="{{ $mesControl->format('Y-m') }}">
                 <div class="row align-items-end">
@@ -95,7 +95,7 @@
                     </div>
                     <div class="col-lg-2 col-md-2">
                         <a class="btn btn-outline-secondary btn-block"
-                           href="{{ route('seguimiento-ingreso-terminacion.seguimiento-diario', [
+                           href="{{ route($rutaBase . '.seguimiento-diario', [
                                'fecha' => $fechaControl->format('Y-m-d'),
                                'mes' => $mesControl->format('Y-m')
                            ]) }}">
@@ -121,14 +121,14 @@
                         {{ ucfirst($mesControl->locale('es')->translatedFormat('F Y')) }}
                     </h3>
                     <small class="text-muted">
-                        Cada día muestra las OT que llegaron a TERMINACION - TERMINACION
-                        y si estaban justificadas por un pedido IT vigente.
+                        Cada día muestra las OT que llegaron a {{ $procesoControl }}
+                        y si estaban justificadas por un pedido {{ $prefijoPedido }} vigente.
                     </small>
                 </div>
 
                 <div class="it-calendar-nav mt-2 mt-md-0">
                     <a class="btn btn-outline-secondary btn-sm"
-                       href="{{ route('seguimiento-ingreso-terminacion.seguimiento-diario', [
+                       href="{{ route($rutaBase . '.seguimiento-diario', [
                            'fecha' => $fechaControl->format('Y-m-d'),
                            'mes' => $mesControl->copy()->subMonth()->format('Y-m')
                        ]) }}">
@@ -136,7 +136,7 @@
                     </a>
 
                     <a class="btn btn-outline-primary btn-sm"
-                       href="{{ route('seguimiento-ingreso-terminacion.seguimiento-diario', [
+                       href="{{ route($rutaBase . '.seguimiento-diario', [
                            'fecha' => $fechaControl->format('Y-m-d'),
                            'mes' => $fechaControl->format('Y-m')
                        ]) }}">
@@ -144,7 +144,7 @@
                     </a>
 
                     <a class="btn btn-outline-secondary btn-sm"
-                       href="{{ route('seguimiento-ingreso-terminacion.seguimiento-diario', [
+                       href="{{ route($rutaBase . '.seguimiento-diario', [
                            'fecha' => $fechaControl->format('Y-m-d'),
                            'mes' => $mesControl->copy()->addMonth()->format('Y-m')
                        ]) }}">
@@ -160,7 +160,7 @@
                     <div class="it-month-kpi">
                         <small>DÍAS CON SALIDA</small>
                         <strong>{{ number_format($resumenMensual->dias_con_salida,0,',','.') }}</strong>
-                        <span>días con movimiento T-T</span>
+                        <span>días con movimiento {{ $siglaProceso }}</span>
                     </div>
                 </div>
 
@@ -175,7 +175,7 @@
 
                 <div class="col-xl-3 col-md-6 mb-2 mb-md-0">
                     <div class="it-month-kpi is-success">
-                        <small>CON PEDIDO IT · PRENDAS</small>
+                        <small>CON PEDIDO {{ $prefijoPedido }} · PRENDAS</small>
                         <strong>{{ number_format($resumenMensual->prendas_con_pedido,0,',','.') }}</strong>
                         <span class="d-block font-weight-bold">{{ number_format($resumenMensual->ots_con_pedido,0,',','.') }} OT distintas</span>
                         <span class="d-block">{{ number_format($resumenMensual->salidas_con_pedido,0,',','.') }} registros OT/día</span>
@@ -185,20 +185,20 @@
 
                 <div class="col-xl-3 col-md-6">
                     <div class="it-month-kpi {{ $resumenMensual->salidas_sin_pedido > 0 ? 'is-danger' : 'is-success' }}">
-                        <small>SIN PEDIDO IT · PRENDAS</small>
+                        <small>SIN PEDIDO {{ $prefijoPedido }} · PRENDAS</small>
                         <strong>{{ number_format($resumenMensual->prendas_sin_pedido,0,',','.') }}</strong>
                         <span class="d-block font-weight-bold">{{ number_format($resumenMensual->ots_sin_pedido,0,',','.') }} OT distintas</span>
                         <span class="d-block">{{ number_format($resumenMensual->salidas_sin_pedido,0,',','.') }} registros OT/día</span>
-                        <span class="d-block">{{ number_format(100 - $resumenMensual->efectividad_prendas,1,',','.') }}% de las prendas del mes</span>
+                        <span class="d-block">{{ number_format($resumenMensual->prendas_salida > 0 ? 100 - $resumenMensual->efectividad_prendas : 0,1,',','.') }}% de las prendas del mes</span>
                     </div>
                 </div>
             </div>
 
             <p class="small text-muted mb-3">
                 Los porcentajes corresponden al volumen de prendas realmente registrado en
-                <strong>TERMINACION - TERMINACION</strong>. «OT distintas» no duplica la misma
+                <strong>{{ $procesoControl }}</strong>. «OT distintas» no duplica la misma
                 orden entre fechas; «registros OT/día» conserva cada movimiento para auditoría.
-                La asociación IT se evalúa respecto a la fecha de cada salida, no a pedidos futuros.
+                La asociación {{ $prefijoPedido }} se evalúa respecto a la fecha de cada salida, no a pedidos futuros.
             </p>
 
             @include('seguimiento_pedidos_ingreso_terminacion._graficos_mensuales')
@@ -206,35 +206,35 @@
             <div class="card border-warning mb-3">
                 <div class="card-header bg-light">
                     <strong><i class="fas fa-exclamation-circle text-warning mr-1"></i>
-                        Análisis de atención de pedidos IT · OT pendientes vs. salidas sin pedido
+                        Análisis de atención de pedidos {{ $prefijoPedido }} · OT pendientes vs. salidas sin pedido
                     </strong>
                 </div>
                 <div class="card-body">
                     @if($analisisPendientes->disponible)
                         <p class="small text-muted">
                             Corte: <strong>{{ $analisisPendientes->fecha_corte->format('d/m/Y') }}</strong>.
-                            Pedidos IT solicitados hasta ese día; se cuentan OT únicas.
+                            Pedidos {{ $prefijoPedido }} solicitados hasta ese día; se cuentan OT únicas.
                         </p>
                         <div class="row">
                             <div class="col-xl-3 col-md-6 mb-3">
                                 <div class="it-month-kpi">
-                                    <small>OT IT SOLICITADAS</small>
+                                    <small>OT {{ $prefijoPedido }} SOLICITADAS</small>
                                     <strong>{{ number_format($analisisPendientes->solicitadas,0,',','.') }}</strong>
                                     <span>{{ number_format($analisisPendientes->porcentaje_atencion,1,',','.') }}% con hito registrado al corte</span>
                                 </div>
                             </div>
                             <div class="col-xl-3 col-md-6 mb-3">
                                 <div class="it-month-kpi is-success">
-                                    <small>OT IT ATENDIDAS</small>
+                                    <small>OT {{ $prefijoPedido }} ATENDIDAS</small>
                                     <strong>{{ number_format($analisisPendientes->atendidas,0,',','.') }}</strong>
-                                    <span>Ya alcanzaron T-T hasta el corte</span>
+                                    <span>Ya alcanzaron {{ $siglaProceso }} hasta el corte</span>
                                 </div>
                             </div>
                             <div class="col-xl-3 col-md-6 mb-3">
                                 <div class="it-month-kpi is-danger">
-                                    <small>OT IT PENDIENTES</small>
+                                    <small>OT {{ $prefijoPedido }} PENDIENTES</small>
                                     <strong>{{ number_format($analisisPendientes->pendientes,0,',','.') }}</strong>
-                                    <span>Solicitadas sin T-T hasta el corte</span>
+                                    <span>Solicitadas sin {{ $siglaProceso }} hasta el corte</span>
                                 </div>
                             </div>
                             <div class="col-xl-3 col-md-6 mb-3">
@@ -247,7 +247,7 @@
                         </div>
                         <div class="card border-success mb-3">
                             <div class="card-body">
-                                <small class="text-success font-weight-bold">EFECTIVIDAD HISTÓRICA DE ATENCIÓN IT</small>
+                                <small class="text-success font-weight-bold">EFECTIVIDAD HISTÓRICA DE ATENCIÓN {{ $prefijoPedido }}</small>
                                 <h3 class="font-weight-bold mb-1">{{ number_format($analisisPendientes->porcentaje_atencion,1,',','.') }}%</h3>
                                 <div class="progress mt-2" style="height:14px">
                                     <div class="progress-bar bg-success" role="progressbar"
@@ -257,10 +257,10 @@
                                 </div>
                                 <small class="text-muted d-block mt-2">
                                     {{ number_format($analisisPendientes->atendidas,0,',','.') }} OT atendidas de
-                                    {{ number_format($analisisPendientes->solicitadas,0,',','.') }} OT IT solicitadas
+                                    {{ number_format($analisisPendientes->solicitadas,0,',','.') }} OT {{ $prefijoPedido }} solicitadas
                                     hasta el {{ $analisisPendientes->fecha_corte->format('d/m/Y') }}.
                                     Fórmula: OT atendidas / OT solicitadas × 100.
-                                    Mide cumplimiento histórico por OT que alcanzó T-T al menos una vez,
+                                    Mide cumplimiento histórico por OT que alcanzó {{ $siglaProceso }} al menos una vez,
                                     no cumplimiento total de prendas ni efectividad de salida del mes.
                                 </small>
                             </div>
@@ -269,7 +269,7 @@
                             <div class="alert alert-warning">
                                 <strong>Oportunidad de priorización:</strong>
                                 quedaron {{ number_format($analisisPendientes->pendientes,0,',','.') }} OT solicitadas pendientes
-                                mientras hubo {{ number_format($analisisPendientes->sin_pedido_mes,0,',','.') }} salidas OT/día sin pedido IT vigente.
+                                mientras hubo {{ number_format($analisisPendientes->sin_pedido_mes,0,',','.') }} salidas OT/día sin pedido {{ $prefijoPedido }} vigente.
                                 Como referencia, hasta
                                 <strong>{{ number_format($analisisPendientes->oportunidad,0,',','.') }} OT</strong>
                                 podrían haberse priorizado en lugar de esas salidas, si estaban disponibles
@@ -283,7 +283,7 @@
                             </summary>
                             <div class="table-responsive mt-2" style="max-height:360px;overflow:auto">
                                 <table class="table table-sm table-striped">
-                                    <thead><tr><th>Nº OT</th><th>Descripción</th><th class="text-right">Prendas ordenadas</th><th>Pedido IT</th></tr></thead>
+                                    <thead><tr><th>Nº OT</th><th>Descripción</th><th class="text-right">Prendas ordenadas</th><th>Pedido {{ $prefijoPedido }}</th></tr></thead>
                                     <tbody>
                                         @forelse($otsPendientesIt as $item)
                                             <tr>
@@ -301,7 +301,7 @@
                         </details>
                         <small class="d-block text-muted mt-2">
                             Criterio: una OT está atendida si existe al menos un registro
-                            TERMINACION - TERMINACION hasta la fecha de corte.
+                            {{ $procesoControl }} hasta la fecha de corte.
                             Las pendientes pueden corresponder a pedidos anteriores al mes.
                             Este indicador mide OT, no prendas completas.
                             Las salidas sin pedido del mes son registros OT/día, por lo que
@@ -331,7 +331,7 @@
                                   {{ $dia->es_hoy ? 'is-today' : '' }}
                                   {{ $dia->seleccionado ? 'is-selected' : '' }}
                                   {{ $dia->sin_pedido > 0 ? 'has-danger' : ($dia->ot_total > 0 ? 'has-success' : '') }}">
-                            <a class="it-calendar-day-link" href="{{ route('seguimiento-ingreso-terminacion.seguimiento-diario', [
+                            <a class="it-calendar-day-link" href="{{ route($rutaBase . '.seguimiento-diario', [
                                     'fecha' => $dia->fecha,
                                     'mes' => $mesControl->format('Y-m')
                                 ]) }}" title="Ver la fecha seleccionada y sus OT">
@@ -375,7 +375,7 @@
                                 @endif
 
                                 <div class="it-calendar-units">
-                                    {{ number_format($dia->prendas_salida,0,',','.') }} prendas T-T
+                                    {{ number_format($dia->prendas_salida,0,',','.') }} prendas {{ $siglaProceso }}
                                 </div>
                             @else
                                 <div class="it-calendar-empty">Sin salida</div>
@@ -405,7 +405,7 @@
     </div>
 
 
-    {{-- Detalle mensual: MISMAS OT/día, cantidades y pedidos IT que alimentan el calendario. --}}
+    {{-- Detalle mensual: MISMAS OT/día, cantidades y pedidos {{ $prefijoPedido }} que alimentan el calendario. --}}
     @foreach($salidasMesPorFecha as $fechaDetalle => $otsDiaDetalle)
         @php
             $cantidadOtDia = (int) $otsDiaDetalle->sum('cantidad_orden');
@@ -419,11 +419,11 @@
                 <div class="modal-content it-calendar-modal">
                     <div class="modal-header bg-light align-items-start">
                         <div>
-                            <small class="it-day-eyebrow">DETALLE DIARIO · TERMINACION - TERMINACION</small>
+                            <small class="it-day-eyebrow">DETALLE DIARIO · {{ $procesoControl }}</small>
                             <h5 class="modal-title font-weight-bold" id="itTituloDetalle{{ str_replace('-', '', $fechaDetalle) }}">
                                 <i class="fas fa-calendar-day text-primary mr-2"></i>OT del {{ date('d/m/Y', strtotime($fechaDetalle)) }}
                             </h5>
-                            <small class="text-muted">Pedidos IT vigentes en la fecha de cada salida.</small>
+                            <small class="text-muted">Pedidos {{ $prefijoPedido }} vigentes en la fecha de cada salida.</small>
                         </div>
                         <button type="button" class="close" data-dismiss="modal" aria-label="Cerrar"><span aria-hidden="true">&times;</span></button>
                     </div>
@@ -431,28 +431,28 @@
                         <div class="row mb-3">
                             <div class="col-lg-4 col-6 mb-2"><div class="it-modal-stat"><small>OT DEL DÍA</small><strong>{{ number_format($otsDiaDetalle->count(),0,',','.') }}</strong></div></div>
                             <div class="col-lg-4 col-6 mb-2"><div class="it-modal-stat"><small>CANTIDAD OT</small><strong>{{ number_format($cantidadOtDia,0,',','.') }}</strong></div></div>
-                            <div class="col-lg-4 col-12 mb-2"><div class="it-modal-stat"><small>SALIDA REAL T-T</small><strong>{{ number_format($cantidadRealDia,0,',','.') }}</strong></div></div>
+                            <div class="col-lg-4 col-12 mb-2"><div class="it-modal-stat"><small>SALIDA REAL {{ $siglaProceso }}</small><strong>{{ number_format($cantidadRealDia,0,',','.') }}</strong></div></div>
                             <div class="col-lg-6 col-6 mb-2"><div class="it-modal-stat is-success"><small>CON PEDIDO</small><strong>{{ number_format($cantidadConPedidoDia,0,',','.') }}</strong></div></div>
                             <div class="col-lg-6 col-6 mb-2"><div class="it-modal-stat {{ $cantidadSinPedidoDia > 0 ? 'is-danger' : 'is-success' }}"><small>SIN PEDIDO</small><strong>{{ number_format($cantidadSinPedidoDia,0,',','.') }}</strong></div></div>
                         </div>
                         @if($cantidadSinPedidoDia > 0)
                             <div class="alert alert-danger py-2 small"><i class="fas fa-exclamation-triangle mr-1"></i>
-                                {{ $cantidadSinPedidoDia }} OT sin pedido IT vigente en la fecha seleccionada.
+                                {{ $cantidadSinPedidoDia }} OT sin pedido {{ $prefijoPedido }} vigente en la fecha seleccionada.
                             </div>
                         @else
                             <div class="alert alert-success py-2 small"><i class="fas fa-check-circle mr-1"></i>
-                                Todas las OT del {{ date('d/m/Y', strtotime($fechaDetalle)) }} estaban vinculadas a un pedido IT.
+                                Todas las OT del {{ date('d/m/Y', strtotime($fechaDetalle)) }} estaban vinculadas a un pedido {{ $prefijoPedido }}.
                             </div>
                         @endif
                         <div class="table-responsive">
                             <table class="table table-sm table-hover it-day-table">
                                 <thead class="thead-light">
-                                <tr><th>OT</th><th>Código / descripción</th><th class="text-right">Cantidad OT</th><th class="text-right">Salida T-T</th><th>Pedido</th><th class="text-center">Estado</th></tr>
+                                <tr><th>OT</th><th>Código / descripción</th><th class="text-right">Cantidad OT</th><th class="text-right">Salida {{ $siglaProceso }}</th><th>Pedido</th><th class="text-center">Estado</th></tr>
                                 </thead>
                                 <tbody>
                                 @foreach($otsDiaDetalle as $salidaDetalle)
                                     <tr class="{{ !$salidaDetalle->tiene_pedido ? 'it-day-row-danger' : '' }}">
-                                        <td><strong class="it-day-ot">{{ $salidaDetalle->nro_ot }}</strong></td>
+                                        <td><a class="it-day-ot" href="{{ route($rutaBase . '.seguimiento-diario', ['fecha' => $fechaDetalle, 'mes' => $mesControl->format('Y-m'), 'ot' => $salidaDetalle->nro_ot]) }}#resultado-busqueda-ot">{{ $salidaDetalle->nro_ot }}</a></td>
                                         <td><strong>{{ $salidaDetalle->codigo ?: '-' }}</strong>
                                             <small class="d-block text-muted">{{ $salidaDetalle->descripcion }}</small>
                                         </td>
@@ -482,12 +482,12 @@
                             </table>
                         </div>
                         <p class="small text-muted mb-0"><i class="fas fa-info-circle mr-1"></i>
-                            Salida real: <strong>{{ number_format($cantidadRealDia,0,',','.') }} prendas T-T</strong>.
+                            Salida real: <strong>{{ number_format($cantidadRealDia,0,',','.') }} prendas {{ $siglaProceso }}</strong>.
                             Cada OT se cuenta una sola vez por día; si aparece otro día, se muestra en la fecha correspondiente.
                         </p>
                     </div>
                     <div class="modal-footer">
-                        <a class="btn btn-outline-primary btn-sm" href="{{ route('seguimiento-ingreso-terminacion.seguimiento-diario', ['fecha' => $fechaDetalle, 'mes' => $mesControl->format('Y-m')]) }}">
+                        <a class="btn btn-outline-primary btn-sm" href="{{ route($rutaBase . '.seguimiento-diario', ['fecha' => $fechaDetalle, 'mes' => $mesControl->format('Y-m')]) }}">
                             <i class="fas fa-external-link-alt mr-1"></i>Ver página del día
                         </a>
                         <button type="button" class="btn btn-secondary btn-sm" data-dismiss="modal">Cerrar</button>
@@ -505,7 +505,7 @@
                     {{ $fechaControl->format('d/m/Y') }}
                 </div>
                 <div class="text-muted">
-                    OT registradas ese día en TERMINACION - TERMINACION.
+                    OT registradas ese día en {{ $procesoControl }}.
                 </div>
             </div>
 
@@ -547,7 +547,7 @@
             <div class="it-day-kpi is-success">
                 <small>CON PEDIDO</small>
                 <strong>{{ number_format($resumen->salidas_con_pedido,0,',','.') }}</strong>
-                <span>OT justificadas por un pedido IT</span>
+                <span>OT justificadas por un pedido {{ $prefijoPedido }}</span>
             </div>
         </div>
 
@@ -566,13 +566,13 @@
             <strong>Atención:</strong>
             hay {{ number_format($resumen->salidas_sin_pedido,0,',','.') }}
             OT que salieron el {{ $fechaControl->format('d/m/Y') }}
-            y no estaban dentro de ningún pedido IT vigente a esa fecha.
+            y no estaban dentro de ningún pedido {{ $prefijoPedido }} vigente a esa fecha.
         </div>
     @elseif($resumen->salidas_reales > 0)
         <div class="alert alert-success it-day-alert">
             <i class="fas fa-check-circle mr-2"></i>
             Todas las OT del {{ $fechaControl->format('d/m/Y') }}
-            estaban vinculadas a un pedido IT.
+            estaban vinculadas a un pedido {{ $prefijoPedido }}.
         </div>
     @endif
 
@@ -584,7 +584,7 @@
                     OT del {{ $fechaControl->format('d/m/Y') }}
                 </h3>
                 <small class="text-muted">
-                    Se cruza cada OT con los pedidos IT para saber si correspondía sacarla.
+                    Se cruza cada OT con los pedidos {{ $prefijoPedido }} para saber si correspondía sacarla.
                 </small>
             </div>
 
@@ -600,7 +600,7 @@
                         <th>OT</th>
                         <th>Código / descripción</th>
                         <th class="text-center">Cantidad OT</th>
-                        <th class="text-center">Salida T-T</th>
+                        <th class="text-center">Salida {{ $siglaProceso }}</th>
                         <th>Pedido</th>
                         <th class="text-center">Estado</th>
                     </tr>
@@ -610,9 +610,9 @@
                 @forelse($salidas as $salida)
                     <tr class="{{ !$salida->tiene_pedido ? 'it-day-row-danger' : '' }}">
                         <td>
-                            <strong class="it-day-ot">
+                            <a class="it-day-ot" href="{{ route($rutaBase . '.seguimiento-diario', ['fecha' => $fechaControl->format('Y-m-d'), 'mes' => $mesControl->format('Y-m'), 'ot' => $salida->nro_ot]) }}#resultado-busqueda-ot">
                                 {{ $salida->nro_ot }}
-                            </strong>
+                            </a>
                         </td>
 
                         <td>
@@ -666,7 +666,7 @@
                     <tr>
                         <td colspan="6"
                             class="text-center text-muted py-5">
-                            No hay OT registradas en TERMINACION - TERMINACION
+                            No hay OT registradas en {{ $procesoControl }}
                             para el {{ $fechaControl->format('d/m/Y') }}.
                         </td>
                     </tr>
