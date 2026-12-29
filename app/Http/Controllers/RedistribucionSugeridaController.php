@@ -16,6 +16,7 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use App\Exports\LoteRedistribucionExport;
 use App\Imports\RedistribucionRemisionImport;
 use App\Support\FormatoArchivoRemisiones;
+use App\Support\RedistribucionRotacion;
 use Maatwebsite\Excel\Excel as FormatoExcel;
 use Maatwebsite\Excel\Facades\Excel;
 
@@ -211,7 +212,7 @@ class RedistribucionSugeridaController extends Controller
             $metodoCobertura = $configuracionOperativa
                 && (float) $configuracion->porcentaje_conservar_origen >= 1
                     ? 'COBERTURA_FIJA'
-                    : 'COBERTURA_AUTO';
+                    : ($configuracionOperativa ? 'COBERTURA_AUTO' : 'COBERTURA_FIJA');
 
             $diasCoberturaConfigurados = $configuracionOperativa
                 ? max(1, min(90, (int) $configuracion->cantidad_maxima))
@@ -219,11 +220,11 @@ class RedistribucionSugeridaController extends Controller
 
             $seguridadConfigurada = $configuracionOperativa
                 ? max(0, min(100, (int) round((float) $configuracion->porcentaje_demanda)))
-                : 20;
+                : 10;
 
             $minimoOrigenConfigurado = $configuracionOperativa
                 ? max(1, min(100, (int) $configuracion->stock_minimo))
-                : 1;
+                : 2;
 
             $ventaMinima = $configuracionOperativa
                 ? max(1, (int) $configuracion->venta_minima)
@@ -231,7 +232,7 @@ class RedistribucionSugeridaController extends Controller
 
             $diasBloqueoConfigurados = $configuracionOperativa
                 ? max(0, min(365, (int) $configuracion->dias_bloqueo))
-                : 30;
+                : 7;
 
             $bloquearPendientes = $configuracionOperativa
                 ? (bool) $configuracion->bloquear_pendientes
@@ -266,123 +267,13 @@ class RedistribucionSugeridaController extends Controller
                 ? (int) $request->input('dias_bloqueo')
                 : $diasBloqueoConfigurados;
 
-            /* Motor puro: calcula un codigo completo antes de grabar sugerencias.
-         * Una sucursal solo puede ser origen O destino para ese codigo.
-         * Se usan unidades enteras y el mismo stock objetivo en ambos lados.
-         */
+            // El servicio puro permite comprobar rotacion y cantidades con pruebas.
             $planificarCodigo = static function (array $locales) use (
-                $diasMonitoreados,
-                $diasCobertura,
-                $seguridad,
-                $minimoOrigen,
-                $ventaMinima
+                $diasMonitoreados, $diasCobertura, $seguridad, $minimoOrigen, $ventaMinima
             ): array {
-                $origenes = [];
-                $destinos = [];
-                $movimientos = [];
-                $denominador = $diasMonitoreados * 100;
-
-                foreach ($locales as $local) {
-                    $numerador = $local['venta'] * $diasCobertura * (100 + $seguridad);
-                    // ceil(venta / diasMonitoreados * diasCobertura * (1 + margen))
-                    // sin errores de redondeo binario en multiplos exactos.
-                    $objetivo = max($minimoOrigen, intdiv($numerador + $denominador - 1, $denominador));
-                    $local['objetivo'] = $objetivo;
-                    $local['saldo'] = $local['stock'];
-                    if ($local['stock'] > $objetivo) {
-                        $local['exceso'] = $local['stock'] - $objetivo;
-                        $origenes[] = $local;
-                    } elseif ($local['venta'] >= $ventaMinima && $local['stock'] < $objetivo) {
-                        $local['necesidad'] = $objetivo - $local['stock'];
-                        $destinos[] = $local;
-                    }
-                }
-
-                // Primero liberar prendas sin ventas; luego, mayor cobertura.
-                // Agotar el excedente de un origen antes de abrir otro reduce rutas.
-                usort($origenes, static function ($a, $b) {
-                    if (($a['venta'] === 0) !== ($b['venta'] === 0)) {
-                        return $a['venta'] === 0 ? -1 : 1;
-                    }
-                    if ($a['venta'] > 0 && $b['venta'] > 0) {
-                        $comparacion = ($b['stock'] * $a['venta']) <=> ($a['stock'] * $b['venta']);
-                        if ($comparacion !== 0) {
-                            return $comparacion;
-                        }
-                    }
-                    return ($b['exceso'] <=> $a['exceso'])
-                        ?: ($a['venta'] <=> $b['venta'])
-                        ?: ($a['sucursal_id'] <=> $b['sucursal_id']);
-                });
-
-                $indiceOrigen = 0;
-                while ($indiceOrigen < count($origenes)) {
-                    if ($origenes[$indiceOrigen]['exceso'] <= 0) {
-                        $indiceOrigen++;
-                        continue;
-                    }
-
-                    $mejorDestino = null;
-                    foreach ($destinos as $indice => $destino) {
-                        if ($destino['necesidad'] <= 0) {
-                            continue;
-                        }
-                        if ($mejorDestino === null) {
-                            $mejorDestino = $indice;
-                            continue;
-                        }
-                        $mejor = $destinos[$mejorDestino];
-                        // Menor stock/venta primero; al empatar, mayor venta.
-                        // El factor diasMonitoreados es comun y se cancela.
-                        $comparacion = ($destino['saldo'] * $mejor['venta'])
-                            <=> ($mejor['saldo'] * $destino['venta']);
-                        if ($comparacion < 0 || ($comparacion === 0 && (
-                            $destino['venta'] > $mejor['venta'] || (
-                                $destino['venta'] === $mejor['venta']
-                                && $destino['sucursal_id'] < $mejor['sucursal_id']
-                            )
-                        ))) {
-                            $mejorDestino = $indice;
-                        }
-                    }
-                    if ($mejorDestino === null) {
-                        break;
-                    }
-
-                    $clave = $indiceOrigen . ':' . $mejorDestino;
-                    if (!isset($movimientos[$clave])) {
-                        $movimientos[$clave] = ['origen' => $indiceOrigen, 'destino' => $mejorDestino, 'cantidad' => 0];
-                    }
-                    // Repartir por unidad evita que un local absorba todo al inicio.
-                    // Luego se consolida en una sola sugerencia por codigo/ruta.
-                    $movimientos[$clave]['cantidad']++;
-                    $origenes[$indiceOrigen]['exceso']--;
-                    $origenes[$indiceOrigen]['saldo']--;
-                    $destinos[$mejorDestino]['necesidad']--;
-                    $destinos[$mejorDestino]['saldo']++;
-                }
-
-                $resultado = [];
-                foreach ($movimientos as $movimiento) {
-                    $origen = $origenes[$movimiento['origen']];
-                    $destino = $destinos[$movimiento['destino']];
-                    if (
-                        $origen['sucursal_id'] === $destino['sucursal_id']
-                        || $origen['saldo'] < $origen['objetivo']
-                        || $destino['venta'] < $ventaMinima || $destino['saldo'] > $destino['objetivo']
-                    ) {
-                        throw new \LogicException('El plan no respeta las reservas o los limites de stock.');
-                    }
-                    $resultado[] = [
-                        'origen' => $origen,
-                        'destino' => $destino,
-                        'cantidad' => $movimiento['cantidad'],
-                    ];
-                }
-                return [
-                    'movimientos' => $resultado,
-                    'faltante' => array_sum(array_column($destinos, 'necesidad')),
-                ];
+                return RedistribucionRotacion::planificar(
+                    $locales, $diasMonitoreados, $diasCobertura, $seguridad, $minimoOrigen, $ventaMinima
+                );
             };
 
             $resumen = DB::transaction(function () use (
@@ -409,7 +300,7 @@ class RedistribucionSugeridaController extends Controller
                     DB::select('SELECT pg_advisory_xact_lock(21092026, 1)');
                 }
 
-                $query = StockVentasSucursal::where('periodo', $periodo);
+                $query = $this->snapshotMonitoreo($periodo);
                 $gruposSeleccionados = $request->input('grupo_plan') ?? [];
                 if (!empty($gruposSeleccionados)) {
                     $query->whereIn('grupo_plan', $gruposSeleccionados);
@@ -453,7 +344,7 @@ class RedistribucionSugeridaController extends Controller
                     if (!isset($porCodigo[$claveCodigo])) {
                         $porCodigo[$claveCodigo] = ['codigo' => $codigo, 'locales' => []];
                     }
-                    $valido = trim($codigo) === $codigo;
+                    $valido = RedistribucionRotacion::codigoValido($codigo);
                     foreach (['sucursal_id', 'cant_vta', 'stock_actual'] as $campo) {
                         $valor = $item->{$campo};
                         $valido = $valido && is_numeric($valor) && is_finite((float) $valor)
@@ -581,7 +472,8 @@ class RedistribucionSugeridaController extends Controller
                             'venta_origen' => $origen['venta'],
                             'venta_destino' => $destino['venta'],
                             'motivo' => sprintf(
-                                'Ventas %s-%s; cubrir %dd +%d%%. Origen reserva %d, saldo %d. Destino objetivo %d, saldo %d, ventas %d.',
+                                'R2[%s;%d;%d;%d;%d;%d] Ventas %s-%s; cubrir %dd +%d%%. Origen reserva %d, saldo %d. Destino objetivo %d, saldo %d, ventas %d.',
+                                $periodo, $diasMonitoreados, $diasCobertura, $seguridad, $minimoOrigen, $ventaMinima,
                                 $fechaDesde->format('d/m/Y'),
                                 $fechaHasta->format('d/m/Y'),
                                 $diasCobertura,
@@ -2219,6 +2111,9 @@ class RedistribucionSugeridaController extends Controller
         DB::beginTransaction();
 
         try {
+            if (DB::connection()->getDriverName() === 'pgsql') {
+                DB::select('SELECT pg_advisory_xact_lock(21092026, 1)');
+            }
 
             /*
              * Bloquear registros mientras se aprueban.
@@ -2243,6 +2138,8 @@ class RedistribucionSugeridaController extends Controller
                 );
             }
 
+
+            $this->validarPlanPendiente($sugerencias, 'motivo');
 
             /*
              * Usuario.
@@ -2488,6 +2385,9 @@ class RedistribucionSugeridaController extends Controller
         DB::beginTransaction();
 
         try {
+            if (DB::connection()->getDriverName() === 'pgsql') {
+                DB::select('SELECT pg_advisory_xact_lock(21092026, 1)');
+            }
 
             $proceso = RedistribucionProceso::findOrFail(
                 $request->proceso_id
@@ -2520,6 +2420,8 @@ class RedistribucionSugeridaController extends Controller
                 );
             }
 
+
+            $this->validarPlanPendiente($detalles, 'observacion', (int) $proceso->id);
 
             /*
          * ============================================================
@@ -3586,6 +3488,116 @@ class RedistribucionSugeridaController extends Controller
      * El vínculo es:
      * stock_ventas_sucursales.codigo = maestro_codigos.cod_articulo
      */
+    /**
+     * Una importacion completa por sucursal/periodo es una foto. Las filas
+     * viejas que quedaron del upsert no pertenecen a la ultima foto.
+     * No se borra el historico ni se inventa stock para SKU ausentes.
+     */
+    private function snapshotMonitoreo(string $periodo)
+    {
+        return StockVentasSucursal::where('periodo', $periodo)
+            ->whereRaw('(sucursal_id, fecha_importacion) IN (
+                SELECT sucursal_id, MAX(fecha_importacion)
+                FROM stock_ventas_sucursales
+                WHERE periodo = ?
+                GROUP BY sucursal_id
+            )', [$periodo]);
+    }
+
+    /**
+     * No aprobar ni generar un lote con saldos viejos, SKU invalidos,
+     * cantidades acumuladas excesivas o una politica anterior al motor R2.
+     * La politica se conserva en el motivo/observacion ya existente.
+     */
+    private function validarPlanPendiente($movimientos, string $campoMotivo, ?int $procesoId = null): void
+    {
+        $politica = null;
+        $codigos = [];
+        $operaciones = [];
+        foreach ($movimientos as $movimiento) {
+            $motivo = (string) $movimiento->{$campoMotivo};
+            if (!preg_match('/\AR2\[([^;\]\r\n]+);(\d+);(\d+);(\d+);(\d+);(\d+)\]/', $motivo, $partes)) {
+                throw new \InvalidArgumentException('Hay sugerencias de una version anterior. Rechace las pendientes y vuelva a analizar con el motor de rotacion.');
+            }
+            $actual = array_slice($partes, 1);
+            if ($politica !== null && $politica !== $actual) {
+                throw new \InvalidArgumentException('Seleccione sugerencias de un mismo periodo y configuracion.');
+            }
+            $politica = $actual;
+            $codigo = (string) $movimiento->codigo;
+            $origen = (int) $movimiento->sucursal_origen;
+            $destino = (int) $movimiento->sucursal_destino;
+            $cantidad = (int) $movimiento->cantidad;
+            if (!RedistribucionRotacion::codigoValido($codigo) || $origen <= 0 || $destino <= 0
+                || $origen === $destino || $cantidad <= 0 || (float) $movimiento->cantidad !== (float) $cantidad) {
+                throw new \InvalidArgumentException('Movimiento invalido para el codigo ' . $codigo . '.');
+            }
+            $codigos['sku:' . $codigo] = $codigo;
+            $operaciones[] = ['codigo' => $codigo, 'origen' => $origen, 'destino' => $destino, 'cantidad' => $cantidad];
+        }
+        if ($politica === null) {
+            throw new \InvalidArgumentException('No hay movimientos para validar.');
+        }
+        [$periodo, $dias, $cobertura, $seguridad, $reserva, $ventaMinima] = $politica;
+        $dias = (int) $dias;
+        $cobertura = (int) $cobertura;
+        $seguridad = (int) $seguridad;
+        $reserva = (int) $reserva;
+        $ventaMinima = (int) $ventaMinima;
+        if ($dias < 1 || $dias > 31 || $cobertura < 1 || $cobertura > 90 || $seguridad < 0 || $seguridad > 100
+            || $reserva < 1 || $reserva > 100 || $ventaMinima < 1) {
+            throw new \InvalidArgumentException('Configuracion de la sugerencia invalida. Vuelva a analizar.');
+        }
+
+        // Un lote operativo no debe salir de una foto anterior al ultimo periodo.
+        $ultimoPeriodo = (string) StockVentasSucursal::whereNotNull('periodo')->max('periodo');
+        if ($periodo !== $ultimoPeriodo) {
+            throw new \InvalidArgumentException('El monitoreo ya tiene un periodo mas reciente. Vuelva a analizar con el ultimo archivo.');
+        }
+
+        $locales = [];
+        $ocupados = [];
+        foreach (array_chunk(array_values($codigos), 500) as $bloque) {
+            $filas = $this->snapshotMonitoreo($periodo)->whereIn('codigo', $bloque)
+                ->lockForUpdate()->toBase()->get(['codigo', 'sucursal_id', 'cant_vta', 'stock_actual']);
+            foreach ($filas as $fila) {
+                $clave = 'sku:' . $fila->codigo . ':' . (int) $fila->sucursal_id;
+                if (isset($locales[$clave])) {
+                    throw new \InvalidArgumentException('El monitoreo contiene filas duplicadas. Revise la importacion.');
+                }
+                if (!is_numeric($fila->cant_vta) || !is_numeric($fila->stock_actual)
+                    || (float) $fila->cant_vta < 0 || (float) $fila->stock_actual < 0
+                    || (float) $fila->cant_vta !== (float) (int) $fila->cant_vta
+                    || (float) $fila->stock_actual !== (float) (int) $fila->stock_actual) {
+                    throw new \InvalidArgumentException('Stock o venta invalida para ' . $fila->codigo . '.');
+                }
+                $venta = (int) $fila->cant_vta;
+                $locales[$clave] = [
+                    'venta' => $venta,
+                    'stock' => (int) $fila->stock_actual,
+                    'objetivo' => RedistribucionRotacion::objetivo($venta, $dias, $cobertura, $seguridad, $reserva),
+                ];
+            }
+
+            // No reutilizar un nodo que tiene otra transferencia operativa,
+            // incluso si se desactivo un bloqueo al simular sugerencias.
+            $abiertos = RedistribucionProcesoDetalle::whereIn('codigo', $bloque)
+                ->whereIn('estado', ['PENDIENTE', 'EN PROCESO', 'EN_PROCESO']);
+            if ($procesoId !== null) {
+                $abiertos->where(function ($q) use ($procesoId) {
+                    $q->where('proceso_id', '<>', $procesoId)->orWhereNotNull('lote_id');
+                });
+            }
+            foreach ($abiertos->lockForUpdate()->get(['codigo', 'sucursal_origen', 'sucursal_destino']) as $abierto) {
+                foreach (['sucursal_origen', 'sucursal_destino'] as $campo) {
+                    $ocupados['sku:' . $abierto->codigo . ':' . (int) $abierto->{$campo}] = true;
+                }
+            }
+        }
+
+        RedistribucionRotacion::validarOperaciones($operaciones, $locales, $ocupados, $ventaMinima);
+    }
+
     private function aplicarFiltroTemporadaMaestro(
         $query,
         $temporada

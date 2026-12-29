@@ -54,6 +54,9 @@ class stock_ventas_sucursales_Controller extends Controller
 
 
         try {
+            if (DB::connection()->getDriverName() === 'pgsql') {
+                DB::select('SELECT pg_advisory_xact_lock(21092026, 1)');
+            }
 
 
             Excel::import(
@@ -72,7 +75,7 @@ class stock_ventas_sucursales_Controller extends Controller
 
             Alert::success(
                 'Éxito',
-                'Stock importado correctamente!'
+                'Foto de stock y ventas importada correctamente. La redistribucion usara la ultima foto por sucursal y periodo.'
             );
 
 

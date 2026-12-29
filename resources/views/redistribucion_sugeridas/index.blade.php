@@ -517,6 +517,20 @@
                     </div>
 
 
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="filter-label" for="fecha_desde">Ventas desde</label>
+                            <input type="date" required class="form-control" name="fecha_desde" id="fecha_desde" value="{{ old('fecha_desde') }}">
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="filter-label" for="fecha_hasta">Ventas hasta (inclusive)</label>
+                            <input type="date" required class="form-control" name="fecha_hasta" id="fecha_hasta" value="{{ old('fecha_hasta') }}">
+                        </div>
+                        <div class="col-12 mb-3">
+                            <span class="filter-help">Confirme las fechas reales de las ventas del Excel. Por defecto se propone el día anterior al período (criterio histórico); si el Excel incluye ese día, corríjalo. Importe una foto completa por sucursal, incluyendo artículos con stock cero y venta positiva.</span>
+                        </div>
+                    </div>
+
                     {{-- GRUPO PLAN: ancho completo y seleccion multiple --}}
                     <div class="group-panel rd-group-dropdown" id="grupoPlanPanel">
                         <div class="group-panel-heading">
@@ -549,8 +563,8 @@
                             <div class="col-md-7 mb-2 mb-md-0">
                                 <div class="info-box">
                                     <i class="fas fa-info-circle text-primary mr-1"></i>
-                                    El sistema analizará las ventas y el stock disponible para determinar posibles
-                                    transferencias.
+                                    Se priorizan los destinos con mayor venta del mismo código. Cada origen conserva
+                                    su demanda proyectada y reserva mínima; no se envía a un local de menor venta.
                                 </div>
                             </div>
                             <div class="col-md-5 text-md-right action-buttons">
@@ -657,6 +671,22 @@
                     actualizarGrupos();
                 }
                 quitar.addEventListener('click', vaciarGrupos);
+                var periodoInput = document.getElementById('periodo');
+                var desdeInput = document.getElementById('fecha_desde');
+                var hastaInput = document.getElementById('fecha_hasta');
+                function proponerFechas() {
+                    var valor = periodoInput.value.match(/^(\d{4})-(\d{2})-(\d{2})/);
+                    if (!valor) {
+                        desdeInput.value = hastaInput.value = '';
+                        return;
+                    }
+                    var fin = new Date(Date.UTC(Number(valor[1]), Number(valor[2]) - 1, Number(valor[3]) - 1));
+                    hastaInput.value = fin.toISOString().slice(0, 10);
+                    desdeInput.value = hastaInput.value.slice(0, 8) + '01';
+                }
+                if (jq) jq(periodoInput).on('change.redistribucionFechas', proponerFechas);
+                else periodoInput.addEventListener('change', proponerFechas);
+                if (!desdeInput.value && !hastaInput.value && periodoInput.value) proponerFechas();
                 document.getElementById('limpiarFiltros').addEventListener('click', function() {
                     ['periodo', 'linea', 'temporada'].forEach(function(id) {
                         var elemento = document.getElementById(id);
