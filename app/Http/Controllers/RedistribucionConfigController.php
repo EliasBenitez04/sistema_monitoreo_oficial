@@ -46,7 +46,7 @@ class RedistribucionConfigController extends Controller
         // 0 = automática, 1 = fija. Ese campo no participa en el motor actual.
         $modoCobertura = $esOperativa && (float) $config->porcentaje_conservar_origen >= 1
             ? 'COBERTURA_FIJA'
-            : 'COBERTURA_AUTO';
+            : ($esOperativa ? 'COBERTURA_AUTO' : 'COBERTURA_FIJA');
 
         $valores = [
             'metodo_demanda' => $modoCobertura,
@@ -55,16 +55,16 @@ class RedistribucionConfigController extends Controller
                 : 7,
             'seguridad_porcentaje' => $esOperativa
                 ? max(0, min(100, (int) round((float) $config->porcentaje_demanda)))
-                : 20,
+                : 10,
             'stock_minimo_origen' => $esOperativa
                 ? max(1, min(100, (int) $config->stock_minimo))
-                : 1,
+                : 2,
             'venta_minima' => $esOperativa
                 ? max(1, (int) $config->venta_minima)
                 : 1,
             'dias_bloqueo' => $esOperativa
                 ? max(0, min(365, (int) $config->dias_bloqueo))
-                : 30,
+                : 7,
             'bloquear_pendientes' => $esOperativa
                 ? (bool) $config->bloquear_pendientes
                 : true,

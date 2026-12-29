@@ -1,0 +1,31 @@
+name: Redistribucion por rotacion
+on:
+  push:
+    branches:
+      - codex/redistribucion-rotacion
+      - master
+  pull_request:
+    paths:
+      - 'app/Support/RedistribucionRotacion.php'
+      - 'app/Http/Controllers/RedistribucionSugeridaController.php'
+      - 'app/Imports/VentasStockImport.php'
+      - 'tests/Regression/redistribucion_rotacion.php'
+      - '.github/workflows/redistribucion-rotacion.yml'
+jobs:
+  regresion:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+      - name: Verificar sintaxis
+        run: |
+          php -l app/Support/RedistribucionRotacion.php
+          php -l app/Http/Controllers/RedistribucionSugeridaController.php
+          php -l app/Http/Controllers/RedistribucionConfigController.php
+          php -l app/Http/Controllers/stock_ventas_sucursales_Controller.php
+          php -l app/Imports/VentasStockImport.php
+          php -l tests/Regression/redistribucion_rotacion.php
+      - name: Probar reglas comerciales y seguridad
+        run: php tests/Regression/redistribucion_rotacion.php
