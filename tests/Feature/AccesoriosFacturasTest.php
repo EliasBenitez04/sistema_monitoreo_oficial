@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class AccesoriosFacturasTest extends TestCase
@@ -77,8 +79,17 @@ class AccesoriosFacturasTest extends TestCase
 
     public function test_lista_facturas_por_fco_con_codigos_reales(): void
     {
+        // La vista completa usa la sesión y el menú según el rol del lector.
+        $this->withMiddleware();
+        (require database_path('migrations/2023_12_10_202658_create_permission_tables.php'))->up();
+        $usuario = new User(['name' => 'Prueba']);
+        $usuario->id = 1;
+        $usuario->setRelation('roles', collect([Role::create(['name' => 'visualizador_accesorios', 'guard_name' => 'web'])]));
+        $this->actingAs($usuario);
+
         $this->get(route('accesorios.facturas.index'))
             ->assertOk()
+            ->assertSee(route('accesorios.movimientos'))
             ->assertSee('Compras · Facturas FCO')
             ->assertSee('MEDNI810')
             ->assertSee('MEDNI68')
