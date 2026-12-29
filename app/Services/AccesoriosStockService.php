@@ -45,8 +45,10 @@ class AccesoriosStockService
         'SAN LORENZO' => 2,
         'LUQUE' => 3,
         'MALL' => 4,
+        'L06' => 5,
         'LA RURAL' => 6,
         'RURAL' => 6,
+        'BONANZA' => 7,
         'SHOP SAN LO3' => 8,
         'SHOP SAN LORENZO' => 8,
         'SHOP SAN LO 3' => 8,
@@ -56,6 +58,7 @@ class AccesoriosStockService
         'PINEDO' => 14,
         'PINEDO SHOPPING' => 14,
         'SHOPPING PINEDO' => 14,
+        'NEMBY' => 15,
         'SHOPPING MARIANO' => 16,
         'MARIANO' => 16,
         'SHOP MARIANO' => 16,
@@ -205,6 +208,27 @@ class AccesoriosStockService
         return trim($importado) ?: substr($clave, 2);
     }
 
+    /** Mismas remisiones y sucursales para el saldo histórico y el informe mensual. */
+    public function remisionesHasta(array $articuloIds, string $corte): iterable
+    {
+        // Los accesorios se vinculan por catálogo y pueden circular sin OT.
+        $filas = DB::table('ot_logistica_remisiones as r')
+            ->whereIntegerInRaw('r.accesorio_articulo_id', $articuloIds)
+            ->where('r.cantidad', '>', 0)
+            ->whereRaw('COALESCE(r.fecha_remision, r.fecha_creacion) <= ?', [$corte])
+            ->select('r.accesorio_articulo_id', 'r.cod_sucursal_salida', 'r.sucursal_salida',
+                'r.cod_sucursal_destino', 'r.sucursal_destino', 'r.cantidad', 'r.fecha_recepcion')
+            ->selectRaw('COALESCE(r.fecha_remision, r.fecha_creacion) AS emision')
+            ->cursor();
+
+        foreach ($filas as $r) {
+            $r->origen = $this->identificar($r->cod_sucursal_salida, $r->sucursal_salida);
+            $r->destino = $this->identificar($r->cod_sucursal_destino, $r->sucursal_destino);
+            $r->recibida = $r->fecha_recepcion && substr($r->fecha_recepcion, 0, 10) <= $corte;
+            yield $r;
+        }
+    }
+
     public function calcular(array $articuloIds, string $corte, ?string $sucursal = null): array
     {
         $articuloIds = array_values(array_unique(array_map('intval', $articuloIds)));
@@ -235,27 +259,12 @@ class AccesoriosStockService
         };
 
         if ($articuloIds && Schema::hasTable('ot_logistica_remisiones')) {
-            // Usamos el vínculo con catálogo, no OT, ya que los accesorios
-            // pueden circular sin id_ot o sin id_logistica_detalle.
-            $remisiones = DB::table('ot_logistica_remisiones as r')
-                ->whereIn('r.accesorio_articulo_id', $articuloIds)
-                ->whereRaw('COALESCE(r.fecha_remision, r.fecha_creacion) <= ?', [$corte])
-                ->get([
-                    'r.accesorio_articulo_id', 'r.cod_sucursal_salida',
-                    'r.sucursal_salida', 'r.cod_sucursal_destino',
-                    'r.sucursal_destino', 'r.cantidad', 'r.fecha_recepcion',
-                ]);
-
-            foreach ($remisiones as $r) {
+            foreach ($this->remisionesHasta($articuloIds, $corte) as $r) {
                 $id = (int) $r->accesorio_articulo_id;
                 $cantidad = (int) $r->cantidad;
-                if ($cantidad <= 0) {
-                    continue;
-                }
-                $salida = $this->identificar($r->cod_sucursal_salida, $r->sucursal_salida);
-                $destino = $this->identificar($r->cod_sucursal_destino, $r->sucursal_destino);
-                $recibida = $r->fecha_recepcion
-                    && substr((string) $r->fecha_recepcion, 0, 10) <= $corte;
+                $salida = $r->origen;
+                $destino = $r->destino;
+                $recibida = $r->recibida;
                 $etapas = self::clasificarFlujo(
                     $salida,
                     $destino,

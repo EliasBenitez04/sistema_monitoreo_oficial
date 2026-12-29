@@ -17,6 +17,12 @@
         </a>
     </li>
     <li class="nav-item">
+        <a href="{{ route('accesorios.movimientos') }}" class="nav-link {{ request()->routeIs('accesorios.movimientos') ? 'active' : '' }}">
+            <i class="nav-icon fas fa-exchange-alt"></i>
+            <p>Entradas, salidas y saldo</p>
+        </a>
+    </li>
+    <li class="nav-item">
         <a href="{{ route('accesorios.listado') }}" class="nav-link {{ request()->routeIs('accesorios.listado', 'accesorios.show') ? 'active' : '' }}">
             <i class="nav-icon fas fa-list"></i>
             <p>Artículos y seguimiento</p>
@@ -258,6 +264,11 @@
             <li class="nav-item">
                 <a href="{{ route('accesorios.index') }}" class="nav-link {{ request()->routeIs('accesorios.index', 'accesorios.exportar') ? 'active' : '' }}">
                     <i class="fas fa-chart-pie nav-icon"></i><p>Panel de monitoreo</p>
+                </a>
+            </li>
+            <li class="nav-item">
+                <a href="{{ route('accesorios.movimientos') }}" class="nav-link {{ request()->routeIs('accesorios.movimientos') ? 'active' : '' }}">
+                    <i class="fas fa-exchange-alt nav-icon"></i><p>Entradas, salidas y saldo</p>
                 </a>
             </li>
             <li class="nav-item">

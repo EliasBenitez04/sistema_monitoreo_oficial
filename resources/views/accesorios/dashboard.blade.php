@@ -100,6 +100,9 @@
             </div>
             <div class="acc-filter-buttons">
                 <button type="submit" class="acc-btn acc-btn-primary"><i class="fas fa-search"></i> Consultar</button>
+                <button type="submit" formaction="{{ route('accesorios.movimientos') }}" class="acc-btn acc-btn-primary">
+                    <i class="fas fa-exchange-alt"></i> Entradas, salidas y saldo
+                </button>
                 <a href="{{ route('accesorios.index') }}" class="acc-btn acc-btn-reset">Limpiar</a>
             </div>
         </form>
@@ -497,7 +500,7 @@
     #accdash .acc-filter-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px 14px;align-items:end}
     #accdash .acc-filter-grid label{font-weight:700;color:#3d506e;font-size:11px;display:block;margin-bottom:5px}
     #accdash .acc-filter-grid .form-control{border:1px solid #d6dfeb;border-radius:7px;background:#fff;height:35px;width:100%;font-size:12px;color:#25436e}
-    #accdash .acc-filter-buttons{display:flex;gap:7px;align-items:center}
+    #accdash .acc-filter-buttons{grid-column:1/-1;display:flex;gap:7px;align-items:center;flex-wrap:wrap}
     #accdash .acc-inline-note{font-size:11px;background:#f2f7ff;color:#365582;border:1px solid #d9e6fa;padding:10px 12px;border-radius:8px;margin-top:12px}
     #accdash .acc-kpi-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin-bottom:12px}
     #accdash .acc-kpi{background:#fff;border:1px solid var(--acc-line);border-radius:12px;padding:17px 15px;min-height:132px;box-shadow:0 2px 7px rgba(30,59,100,.035);min-width:0}

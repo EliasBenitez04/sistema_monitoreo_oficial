@@ -367,6 +367,7 @@ Route::post(
 */
 Route::middleware(['auth', 'role:ADMIN|visualizador_accesorios'])->group(function () {
     Route::get('/accesorios', [\App\Http\Controllers\AccesoriosDashboardController::class, 'index'])->name('accesorios.index');
+    Route::get('/accesorios/movimientos', [\App\Http\Controllers\AccesoriosDashboardController::class, 'movimientos'])->name('accesorios.movimientos');
     Route::get('/accesorios/listado', [\App\Http\Controllers\AccesoriosController::class, 'index'])->name('accesorios.listado');
     Route::get('/accesorios/detalle/resumen', [\App\Http\Controllers\AccesoriosDashboardController::class, 'detalleAgrupado'])->name('accesorios.detalle.resumen');
     Route::get('/accesorios/compras-facturas', [\App\Http\Controllers\AccesoriosFacturasController::class, 'index'])->name('accesorios.facturas.index');
@@ -380,6 +381,7 @@ Route::middleware(['auth', 'role:ADMIN|visualizador_accesorios'])->group(functio
 */
 Route::middleware(['auth', 'role:ADMIN'])->group(function () {
     Route::get('/accesorios/dashboard/exportar', [\App\Http\Controllers\AccesoriosDashboardController::class, 'exportar'])->name('accesorios.exportar');
+    Route::get('/accesorios/movimientos/exportar', [\App\Http\Controllers\AccesoriosDashboardController::class, 'exportarMovimientos'])->name('accesorios.movimientos.exportar');
     Route::get('/accesorios/stock/exportar', [\App\Http\Controllers\AccesoriosDashboardController::class, 'exportarStock'])->name('accesorios.stock.exportar');
     Route::get('/accesorios/retencion/exportar', [\App\Http\Controllers\AccesoriosDashboardController::class, 'exportarRetencion'])->name('accesorios.retencion.exportar');
     Route::post('/accesorios/stock/ajustar/{id}', [\App\Http\Controllers\AccesoriosAjusteStockController::class, 'guardar'])->whereNumber('id')->name('accesorios.stock.ajustar');

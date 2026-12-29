@@ -29,6 +29,7 @@ class RestringirVisualizadorAccesorios
             if ($request->routeIs(
                 'home',
                 'accesorios.index',
+                'accesorios.movimientos',
                 'accesorios.listado',
                 'accesorios.show',
                 'accesorios.detalle.resumen',

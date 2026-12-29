@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Exports\AccesoriosMovimientosExport;
 use App\Exports\AccesoriosRetencionExport;
+use App\Services\AccesoriosMovimientosService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -16,9 +18,9 @@ class AccesoriosDashboardController extends Controller
     {
         // Consulta para ADMIN y visualizador; exportaciones solo para ADMIN.
         $this->middleware(['auth', 'role:ADMIN|visualizador_accesorios'])
-            ->only(['index', 'detalleAgrupado']);
+            ->only(['index', 'detalleAgrupado', 'movimientos']);
         $this->middleware(['auth', 'role:ADMIN'])
-            ->only(['exportar', 'exportarStock', 'exportarRetencion']);
+            ->only(['exportar', 'exportarStock', 'exportarRetencion', 'exportarMovimientos']);
     }
 
     public function index(Request $request)
@@ -124,7 +126,51 @@ class AccesoriosDashboardController extends Controller
         );
     }
 
-    /** Filtros compartidos por el modal y su exportación completa. */
+    public function movimientos(Request $request, AccesoriosMovimientosService $servicio)
+    {
+        $datos = $this->datosMovimientos($request, $servicio);
+        $pagina = (int) ($request->input('page') ?: 1);
+        $filas = $datos['articulos'];
+        $datos['articulos'] = new LengthAwarePaginator(
+            array_slice($filas, ($pagina - 1) * 30, 30), count($filas), 30, $pagina,
+            ['path' => $request->url(), 'query' => $datos['filtros'] + ['mes' => $datos['mesDetalle']],
+                'fragment' => 'articulos']
+        );
+        $datos['lineas'] = DB::table('accesorios_articulos')->whereNotNull('linea')
+            ->distinct()->orderBy('linea')->pluck('linea');
+
+        return view('accesorios.movimientos', $datos);
+    }
+
+    public function exportarMovimientos(Request $request, AccesoriosMovimientosService $servicio)
+    {
+        $datos = $this->datosMovimientos($request, $servicio, true);
+        return Excel::download(new AccesoriosMovimientosExport($datos),
+            "movimientos_accesorios_{$datos['desde']}_{$datos['hasta']}.xlsx");
+    }
+
+    private function datosMovimientos(Request $request, AccesoriosMovimientosService $servicio, bool $exportar = false): array
+    {
+        $request->validate(['mes' => 'nullable|date_format:Y-m', 'page' => 'nullable|integer|min:1|max:1000000']);
+        $datos = $this->datosDetalleFiltrado($request);
+        $mesDetalle = $exportar ? '' : (string) $request->input('mes');
+        if ($mesDetalle !== '' && ($mesDetalle < substr($datos['desde'], 0, 7) || $mesDetalle > substr($datos['hasta'], 0, 7))) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['mes' => 'Elegí un mes dentro del período.']);
+        }
+        $filtros = $request->only(['linea', 'buscar', 'fco', 'fecha_envio']) + [
+            'desde' => $datos['desde'], 'hasta' => $datos['hasta'], 'sucursal' => $datos['sucursal'],
+        ];
+        $informe = $servicio->calcular($datos['catalogo'], $datos['desde'], $datos['hasta'],
+            $datos['sucursal'], $mesDetalle, $exportar);
+        $alcance = match ($datos['sucursal']) {
+            '' => 'Casa Central y locales',
+            AccesoriosMovimientosService::LOCALES => 'Solo locales',
+            default => $datos['sucursal'],
+        };
+        return $datos + $informe + compact('mesDetalle', 'filtros', 'alcance');
+    }
+
+    /** Filtros compartidos por los detalles y sus exportaciones completas. */
     private function datosDetalleFiltrado(Request $request): array
     {
         $request->validate([
@@ -160,7 +206,7 @@ class AccesoriosDashboardController extends Controller
             trim((string) $request->input('buscar', '')),
             trim((string) $request->input('fco', '')),
             (string) $request->input('fecha_envio', '')
-        )->orderBy('a.codigo')->get(['a.id', 'a.codigo', 'a.descripcion']);
+        )->orderBy('a.codigo')->get(['a.id', 'a.codigo', 'a.descripcion', 'a.linea']);
         return compact('desde', 'hasta', 'sucursal', 'catalogo');
     }
 
@@ -279,8 +325,9 @@ class AccesoriosDashboardController extends Controller
             })
             ->when($buscar !== '', function ($q) use ($buscar) {
                 $q->where(function ($b) use ($buscar) {
-                    $b->where('a.codigo', 'ilike', '%' . $buscar . '%')
-                        ->orWhere('a.descripcion', 'ilike', '%' . $buscar . '%');
+                    $operador = DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+                    $b->where('a.codigo', $operador, '%' . $buscar . '%')
+                        ->orWhere('a.descripcion', $operador, '%' . $buscar . '%');
                 });
             })
             ->when($fco !== '' || $fechaEnvio !== '', function ($q) use ($fco, $fechaEnvio) {
