@@ -226,7 +226,8 @@ class AccesoriosStockService
             ->where('r.cantidad', '>', 0)
             ->whereRaw("$emision <= ?", [$corte])
             ->select('r.accesorio_articulo_id', 'r.cod_sucursal_salida', 'r.sucursal_salida',
-                'r.cod_sucursal_destino', 'r.sucursal_destino', 'r.cantidad', 'r.fecha_recepcion as recepcion_documental')
+                'r.cod_sucursal_destino', 'r.sucursal_destino', 'r.cantidad', 'r.costo_unitario', 'r.precio_venta',
+                'r.fecha_recepcion as recepcion_documental')
             ->selectRaw("$emision AS emision, $recepcion AS fecha_recepcion")
             ->cursor();
 
