@@ -43,7 +43,7 @@ class AccesoriosMovimientosService
             $eventos = $historial['eventos'][$id] ?? [];
             $referencias = $compras->get($id);
             $resumen = $detalle = null;
-            foreach ($this->cierres($periodos, $eventos, $referencias) as $mes => $fila) {
+            foreach ($this->cierres($periodos, $eventos, $referencias, $historial['respaldo'][$id] ?? []) as $mes => $fila) {
                 $codigos[$mes]++;
                 $this->sumar($meses[$mes], $fila);
                 $this->acumular($resumen, $fila);
@@ -73,7 +73,7 @@ class AccesoriosMovimientosService
             }
             $this->acumular($general, $meses[$mes]);
         }
-        unset($historial['eventos']);
+        unset($historial['eventos'], $historial['respaldo']);
         return $historial + compact('general', 'meses', 'articulos', 'mensuales', 'codigos', 'sinDatos', 'negativos');
     }
 
@@ -83,7 +83,7 @@ class AccesoriosMovimientosService
         $incluye = static fn (?string $local) => $local !== null && ($sucursal === ''
             || ($sucursal === self::LOCALES ? $local !== 'S:1' : $local === $clave));
 
-        $eventos = $sucursales = [];
+        $eventos = $sucursales = $respaldo = [];
         $sinLocal = $incompletas = 0;
         $periodo = static fn (string $fecha) => $fecha < $desde ? '' : substr($fecha, 0, 7);
         $anotar = static function ($id, string $mes, string $campo, $valor) use (&$eventos) {
@@ -98,6 +98,18 @@ class AccesoriosMovimientosService
                 if ($key !== null) {
                     $sucursales[$key] = $this->stock->nombre($key, (string) $nombre);
                 }
+            }
+            // Referencias globales, incluso si se consulta un local sin Central.
+            if ($r->recibida && (int) $r->cod_sucursal_salida === 10 && (int) $r->cod_sucursal_destino === 1) {
+                $mes = $periodo(max($r->emision, $r->fecha_recepcion));
+                $ref = &$respaldo[$r->accesorio_articulo_id][$mes];
+                foreach (['costo' => 'costo_unitario', 'precio' => 'precio_venta'] as $campo => $columna) {
+                    if ($r->$columna > 0) {
+                        $ref[$campo] = ($ref[$campo] ?? 0) + $r->cantidad * $r->$columna;
+                        $ref[$campo . '_uds'] = ($ref[$campo . '_uds'] ?? 0) + $r->cantidad;
+                    }
+                }
+                unset($ref);
             }
             $sale = $incluye($r->origen);
             $entra = $incluye($r->destino);
@@ -168,7 +180,7 @@ class AccesoriosMovimientosService
         }
 
         $sucursales = collect($sucursales)->unique()->sort()->values();
-        return compact('eventos', 'sucursales', 'sinLocal', 'incompletas', 'conVentas');
+        return compact('respaldo', 'eventos', 'sucursales', 'sinLocal', 'incompletas', 'conVentas');
     }
 
     private function compras(array $ids, string $desde, string $hasta): Collection
@@ -178,13 +190,15 @@ class AccesoriosMovimientosService
             ->where('fecha_envio', '<=', $hasta)->where('cantidad_compra', '>', 0)
             ->select('articulo_id')
             ->selectRaw("CASE WHEN fecha_envio < ? THEN '' ELSE SUBSTR(CAST(fecha_envio AS TEXT), 1, 7) END AS mes", [$desde])
-            ->selectRaw('SUM(cantidad_compra) AS unidades, SUM(cantidad_compra * costo_unitario) AS costo,
-                SUM(cantidad_compra * precio_venta) AS precio')
+            ->selectRaw('SUM(CASE WHEN costo_unitario > 0 THEN cantidad_compra ELSE 0 END) AS costo_uds,
+                SUM(CASE WHEN costo_unitario > 0 THEN cantidad_compra * costo_unitario ELSE 0 END) AS costo,
+                SUM(CASE WHEN precio_venta > 0 THEN cantidad_compra ELSE 0 END) AS precio_uds,
+                SUM(CASE WHEN precio_venta > 0 THEN cantidad_compra * precio_venta ELSE 0 END) AS precio')
             ->groupBy('articulo_id', 'mes')->get()->groupBy('articulo_id')->map->keyBy('mes');
     }
 
     /** Un cierre por código y mes con historial, incluso si el mes no tuvo actividad. */
-    private function cierres(array $periodos, array $movimientos, ?Collection $referencias): iterable
+    private function cierres(array $periodos, array $movimientos, ?Collection $referencias, array $respaldo): iterable
     {
         if (!$movimientos) {
             return;
@@ -192,18 +206,23 @@ class AccesoriosMovimientosService
         $anterior = $movimientos[''] ?? [];
         $saldo = $this->saldo($anterior);
         $transito = $anterior['transito'] ?? 0;
-        $unidades = (int) ($referencias['']->unidades ?? 0);
-        $costo = (float) ($referencias['']->costo ?? 0);
-        $precio = (float) ($referencias['']->precio ?? 0);
-        $valor = $this->valor($saldo, $costo, $unidades);
+        // Promedios independientes. Nunca mezclar compras y remisiones en un mismo promedio.
+        $compras = $remisiones = ['costo' => 0, 'precio' => 0, 'costo_uds' => 0, 'precio_uds' => 0];
         $conHistorial = (bool) $anterior;
-        foreach ($periodos as $mes) {
-            $mov = $movimientos[$mes] ?? [];
-            if (isset($referencias[$mes])) {
-                $unidades += (int) $referencias[$mes]->unidades;
-                $costo += (float) $referencias[$mes]->costo;
-                $precio += (float) $referencias[$mes]->precio;
+        foreach (['', ...$periodos] as $mes) {
+            foreach ($compras as $campo => $total) {
+                $compras[$campo] += $referencias[$mes]->$campo ?? 0;
+                $remisiones[$campo] += $respaldo[$mes][$campo] ?? 0;
             }
+            $costo = $compras['costo_uds'] ? $compras : $remisiones;
+            $precio = $compras['precio_uds'] ? $compras : $remisiones;
+            if ($mes === '') {
+                $pendientes = -($anterior['internos'] ?? 0);
+                $valorPendiente = $this->valor($pendientes, $costo['costo'], $costo['costo_uds']);
+                $valor = $this->valor($saldo, $costo['costo'], $costo['costo_uds']);
+                continue;
+            }
+            $mov = $movimientos[$mes] ?? [];
             $conHistorial = $conHistorial || !empty($mov);
             if (!$conHistorial) {
                 continue;
@@ -216,10 +235,19 @@ class AccesoriosMovimientosService
             $fila['saldo'] = $saldo;
             $fila['transito'] = $transito;
             foreach (['enviadas', 'entradas', 'salidas', 'internos', 'ajuste', 'saldo', 'transito'] as $campo) {
-                $fila[$campo . '_gs'] = $this->valor($fila[$campo], $costo, $unidades);
+                $fila[$campo . '_gs'] = $this->valor($fila[$campo], $costo['costo'], $costo['costo_uds']);
             }
+            // Revertir el costo de los traslados pendientes al recibirlos, aunque cambie el promedio.
+            $neto = $fila['internos'];
+            if ($neto > 0 && $pendientes >= $neto && $valorPendiente !== null) {
+                $fila['internos_gs'] = $this->valor($neto, $valorPendiente, $pendientes);
+            }
+            $pendientes -= $neto;
+            $valorPendiente = $pendientes === 0 ? 0.0
+                : ($valorPendiente === null || $fila['internos_gs'] === null
+                    ? null : $valorPendiente - $fila['internos_gs']);
             $valor = $fila['saldo_gs'];
-            $fila['potencial'] = $this->valor(max(0, $saldo), $precio, $unidades);
+            $fila['potencial'] = $this->valor(max(0, $saldo), $precio['precio'], $precio['precio_uds']);
             yield $mes => $fila;
         }
     }
