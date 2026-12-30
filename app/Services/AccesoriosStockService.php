@@ -11,7 +11,7 @@ use Illuminate\Support\Str;
 /**
  * Saldo documental de accesorios por código completo y sucursal.
  *
- * Entradas: exclusivamente remisiones con fecha_recepcion <= corte.
+ * Entradas: por recepción, salvo abastecimiento recibido de Insumos a Central (por creación).
  * Salidas: remisiones emitidas <= corte, aunque el destino aún no recibió.
  * Ventas: suma firmada de ventas y notas de crédito desde el inicio histórico
  * de la tabla hasta el corte. No restamos ventas dos veces por reimportaciones.
@@ -212,13 +212,22 @@ class AccesoriosStockService
     public function remisionesHasta(array $articuloIds, string $corte): iterable
     {
         // Los accesorios se vinculan por catálogo y pueden circular sin OT.
+        // Solo para abastecimiento confirmado de Insumos a Central (10 -> 1).
+        // Aplicar el mismo criterio antes del corte y al agrupar por mes.
+        $porCreacion = "r.cod_sucursal_salida = 10 AND r.cod_sucursal_destino = 1
+            AND r.fecha_creacion IS NOT NULL AND r.fecha_recepcion IS NOT NULL
+            AND r.fecha_creacion <= r.fecha_recepcion AND UPPER(TRIM(r.estado)) = 'RECIBIDO'";
+        $emision = "CASE WHEN $porCreacion THEN r.fecha_creacion
+            ELSE COALESCE(r.fecha_remision, r.fecha_creacion) END";
+        $recepcion = "CASE WHEN $porCreacion THEN r.fecha_creacion ELSE r.fecha_recepcion END";
+
         $filas = DB::table('ot_logistica_remisiones as r')
             ->whereIntegerInRaw('r.accesorio_articulo_id', $articuloIds)
             ->where('r.cantidad', '>', 0)
-            ->whereRaw('COALESCE(r.fecha_remision, r.fecha_creacion) <= ?', [$corte])
+            ->whereRaw("$emision <= ?", [$corte])
             ->select('r.accesorio_articulo_id', 'r.cod_sucursal_salida', 'r.sucursal_salida',
-                'r.cod_sucursal_destino', 'r.sucursal_destino', 'r.cantidad', 'r.fecha_recepcion')
-            ->selectRaw('COALESCE(r.fecha_remision, r.fecha_creacion) AS emision')
+                'r.cod_sucursal_destino', 'r.sucursal_destino', 'r.cantidad', 'r.fecha_recepcion as recepcion_documental')
+            ->selectRaw("$emision AS emision, $recepcion AS fecha_recepcion")
             ->cursor();
 
         foreach ($filas as $r) {
