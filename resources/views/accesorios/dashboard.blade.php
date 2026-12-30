@@ -114,18 +114,18 @@
     <section class="acc-kpi-grid">
         <div class="acc-kpi"><div class="acc-kpi-top"><span>Venta neta registrada</span><i class="fas fa-chart-column fas fa-chart-bar"></i></div><strong>{{ $money($kpi->importe) }}</strong><small>Importe real de ventas y notas de crédito</small></div>
         <div class="acc-kpi"><div class="acc-kpi-top"><span>Ganancia bruta estimada</span><i class="fas fa-coins"></i></div><strong>{{ $money($gananciaEstimada) }}</strong><small>Costo promedio ponderado por código; no utilidad neta</small></div>
-        <div class="acc-kpi"><div class="acc-kpi-top"><span>Margen bruto estimado</span><i class="fas fa-percent"></i></div><strong>{{ $margenEstimado === null ? 'Sin dato' : number_format($margenEstimado, 1, ',', '.') . '%' }}</strong><small>Basado en compras históricas; no atribuido por FCO</small></div>
+        <div class="acc-kpi"><div class="acc-kpi-top"><span>Margen bruto estimado</span><i class="fas fa-percent"></i></div><strong>{{ $margenEstimado === null ? 'Sin dato' : number_format($margenEstimado, 1, ',', '.') . '%' }}</strong><small>Costo al corte; no atribuido por FCO</small></div>
         <div class="acc-kpi"><div class="acc-kpi-top"><span>Unidades vendidas netas</span><i class="fas fa-shopping-bag"></i></div><strong>{{ $whole($kpi->unidades) }}</strong><small>{{ $whole($kpi->brutas) }} brutas · {{ $whole($kpi->devoluciones) }} devueltas</small><button type="button" class="acc-detail-link" data-acc-tipo="ventas"><i class="fas fa-list-ul"></i> Ver más</button></div>
         <div class="acc-kpi"><div class="acc-kpi-top"><span>Ticket promedio</span><i class="fas fa-receipt"></i></div><strong>{{ $money($ticketPromedio) }}</strong><small>{{ $whole($kpi->tickets) }} comprobantes positivos distintos</small></div>
         <div class="acc-kpi {{ !$conStock ? 'acc-kpi-unavailable' : '' }}"><div class="acc-kpi-top"><span>Stock calculado</span><i class="fas fa-boxes"></i></div><strong>{{ $conStock ? $whole($stockTotal) : 'Sin dato' }}</strong><small>{{ $stockFuente ?: 'Sin movimientos para calcular stock' }}</small><button type="button" class="acc-detail-link" data-acc-tipo="stock"><i class="fas fa-list-ul"></i> Ver más</button></div>
     </section>
 
     <section class="acc-second-grid">
-        <div class="acc-mini"><i class="fas fa-box-open"></i><div><span>Unidades compradas</span><strong>{{ $whole($comprasFiltradas->unidades) }}</strong><small>{{ $whole($comprasFiltradas->documentos) }} compras/FCO en alcance</small></div></div>
-        <div class="acc-mini"><i class="fas fa-wallet"></i><div><span>Inversión de compras</span><strong>{{ $money($comprasFiltradas->inversion) }}</strong><small>No es costo de venta realizado</small></div></div>
-        <div class="acc-mini"><i class="fas fa-calculator"></i><div><span>Costo de ventas estimado</span><strong>{{ $money($costoEstimado) }}</strong><small>Por costo promedio de compra</small><button type="button" class="acc-detail-link" data-toggle="modal" data-target="#accCostosModal"><i class="fas fa-list-ul"></i> Ver detalle de costos</button></div></div>
+        <div class="acc-mini"><i class="fas fa-box-open"></i><div><span>Unidades compradas</span><strong>{{ $whole($comprasFiltradas->unidades) }}</strong><small>{{ $whole($comprasFiltradas->documentos) }} líneas de compra en el período</small></div></div>
+        <div class="acc-mini"><i class="fas fa-wallet"></i><div><span>Inversión de compras</span><strong>{{ $money($comprasFiltradas->inversion) }}</strong><small>Por fecha de envío en el período</small></div></div>
+        <div class="acc-mini"><i class="fas fa-calculator"></i><div><span>Costo de ventas estimado</span><strong>{{ $money($costoEstimado) }}</strong><small>Por costo promedio al corte</small><button type="button" class="acc-detail-link" data-toggle="modal" data-target="#accCostosModal"><i class="fas fa-list-ul"></i> Ver detalle de costos</button></div></div>
         <div class="acc-mini"><i class="fas fa-tags"></i><div><span>Descuentos registrados</span><strong>{{ $money($kpi->descuento) }}</strong><small>Según archivo de ventas</small></div></div>
-        <div class="acc-mini acc-mini-warn"><i class="fas fa-truck"></i><div><span>En tránsito documental</span><strong>{{ $whole($remisiones->transito) }}</strong><small>Sin recepción, remisiones del período</small></div></div>
+        <div class="acc-mini acc-mini-warn"><i class="fas fa-truck"></i><div><span>En tránsito documental</span><strong>{{ $whole($remisiones->transito) }}</strong><small>Pendientes al corte, incluso de períodos previos</small></div></div>
         <div class="acc-mini {{ $conStock && $productosCriticos > 0 ? 'acc-mini-warn' : '' }}">
             <i class="fas fa-exclamation-circle"></i>
             <div><span>Estado de reposición</span>
@@ -207,10 +207,61 @@
     </section>
 
     <section class="acc-panel mb-3">
+        <div class="acc-panel-head"><div>
+            <h2>Conciliación de inventario</h2>
+            <p>Stock al {{ $hasta }} · El saldo neto incluye los negativos de cada código y sucursal.</p>
+        </div></div>
+        <div class="p-3">
+            @php($g = $auditoria['general'])
+            <p><b>Positivos {{ $whole($auditoria['positivo']) }}</b> · Negativos {{ $whole($auditoria['negativo']) }} · Neto {{ $whole($stockTotal) }} · Costo del saldo {{ $money($g['saldo_gs']) }}</p>
+            <p>Entradas del período {{ $money($g['entradas_gs']) }} · Ajustes {{ $money($g['ajuste_gs']) }} · Venta posible {{ $money($g['potencial']) }}</p>
+            @if($auditoria['brecha'] !== null)
+                <p>Compras menos entradas del período <strong>{{ $money($auditoria['brecha']) }}</strong>. Revisá fechas, cantidades y costos por código si hay diferencias.</p>
+            @else
+                <p>Comparación de compras disponible con todas las sucursales, sin filtro de factura ni fecha de envío y con entradas valorizadas.</p>
+            @endif
+            @if(count($auditoria['comparacion']))
+                <details class="mb-2">
+                    <summary>Compras menos entradas por código ({{ count($auditoria['comparacion']) }} diferencias)</summary>
+                    <div class="table-responsive"><table class="acc-table"><thead><tr><th>Código</th><th>Diferencia en unidades</th><th>Diferencia al costo</th></tr></thead><tbody>
+                    @foreach($auditoria['comparacion'] as $dif)
+                        <tr><td>{{ $dif['codigo'] }}</td><td>{{ $whole($dif['cantidad']) }}</td><td>{{ $money($dif['gs']) }}</td></tr>
+                    @endforeach
+                    </tbody></table></div>
+                </details>
+            @endif
+            <p>Diferencia de inventario al costo <strong>{{ $money($auditoria['diferencia']) }}</strong> · Inicial + entradas − salidas + traslados + ajustes − costo vendido − saldo final.</p>
+            <details>
+                <summary>Negativos y ajustes por código y sucursal ({{ count($auditoria['faltantes']) }})</summary>
+                <div class="table-responsive"><table class="acc-table"><thead><tr><th>Código</th><th>Sucursal</th><th>Entradas</th><th>Salidas</th><th>Ventas</th><th>Ajuste</th><th>Saldo</th></tr></thead><tbody>
+                @forelse($auditoria['faltantes'] as $item)
+                    @php($reg = $item['local'])
+                    <tr><td>{{ $item['codigo'] }}</td><td>{{ $reg->sucursal }}</td><td>{{ $reg->entradas }}</td><td>{{ $reg->salidas }}</td><td>{{ $reg->ventas }}</td><td>{{ $reg->ajuste }}</td><td class="{{ $reg->saldo < 0 ? 'text-danger' : '' }}">{{ $reg->saldo }}</td></tr>
+                @empty
+                    <tr><td colspan="7">Sin negativos ni ajustes netos.</td></tr>
+                @endforelse
+                </tbody></table></div>
+            </details>
+            <details class="mt-2">
+                <summary>Costos y diferencias por artículo</summary>
+                <div class="table-responsive"><table class="acc-table"><thead><tr><th>Código</th><th>Origen del costo</th><th>Costo unitario</th><th>Entradas</th><th>Costo entradas</th><th>Saldo</th><th>Diferencia un.</th><th>Diferencia Gs.</th></tr></thead><tbody>
+                @foreach($auditoria['detalle'] as $d)
+                    <tr class="{{ $d['unidades'] || $d['importe'] === null || abs($d['importe']) >= 0.5 ? 'table-warning' : '' }}">
+                        <td>{{ $d['fila']['articulo']->codigo }}</td><td>{{ $d['ref']['costo_fuente'] }}</td><td>{{ $money($d['unitario']) }}</td>
+                        <td>{{ $d['fila']['entradas'] }}</td><td>{{ $money($d['fila']['entradas_gs']) }}</td><td>{{ $d['fila']['saldo'] }}</td>
+                        <td>{{ $d['unidades'] }}</td><td>{{ $money($d['importe']) }}</td>
+                    </tr>
+                @endforeach
+                </tbody></table></div>
+            </details>
+        </div>
+    </section>
+
+    <section class="acc-panel mb-3">
         <div class="acc-panel-head">
             <div>
                 <h2><i class="fas fa-store"></i> Existencias calculadas por sucursal</h2>
-                <p>Todos los movimientos históricos hasta {{ \Carbon\Carbon::parse($hasta)->format('d/m/Y') }} · entradas recibidas − salidas remitidas − ventas netas</p>
+                <p>Todos los movimientos históricos hasta {{ \Carbon\Carbon::parse($hasta)->format('d/m/Y') }} · entradas recibidas − salidas remitidas − ventas netas + ajustes</p>
             </div>
             <div class="d-flex align-items-center flex-wrap" style="gap:8px">
                 <span class="acc-light-tag">Corte {{ \Carbon\Carbon::parse($hasta)->format('d/m/Y') }}</span>
@@ -226,6 +277,7 @@
                     <th class="acc-num">Salidas enviadas</th>
                     <th class="acc-num">Ventas netas</th>
                     <th class="acc-num">En tránsito hacia local</th>
+                    <th class="acc-num">Ajustes</th>
                     <th class="acc-num">Stock calculado</th>
                     <th>Códigos con movimientos</th>
                 </tr></thead>
@@ -237,6 +289,7 @@
                             <td class="acc-num">{{ $whole($local->salidas) }}</td>
                             <td class="acc-num">{{ $whole($local->ventas) }}</td>
                             <td class="acc-num">{{ $whole($local->en_transito) }}</td>
+                            <td class="acc-num">{{ $whole($local->ajuste) }}</td>
                             <td class="acc-num">
                                 <span class="acc-status {{ $local->saldo < 0 ? 'acc-red' : ($local->saldo == 0 ? 'acc-amber' : 'acc-green') }}">
                                     {{ $whole($local->saldo) }}
@@ -245,7 +298,7 @@
                             <td>{{ $whole($local->codigos) }}</td>
                         </tr>
                     @empty
-                        <tr><td colspan="7" class="acc-empty">No existen remisiones ni ventas relacionadas para este corte.</td></tr>
+                        <tr><td colspan="8" class="acc-empty">No existen remisiones ni ventas relacionadas para este corte.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -413,7 +466,7 @@
                     <div><span>Ganancia bruta estimada</span><strong>{{ $money($gananciaEstimada) }}</strong></div>
                     <div><span>Margen bruto estimado</span><strong>{{ $margenEstimado === null ? 'Sin dato' : number_format($margenEstimado, 1, ',', '.') . '%' }}</strong></div>
                 </div>
-                <div class="acc-costos-note"><i class="fas fa-info-circle"></i> Los costos se calculan con el promedio ponderado de todas las compras históricas de cada código. Las devoluciones se descuentan de las unidades y ventas netas. El FCO selecciona códigos, pero las ventas no se atribuyen a una factura de compra concreta. No es ganancia neta.</div>
+                <div class="acc-costos-note"><i class="fas fa-info-circle"></i> Los costos se calculan con el promedio ponderado de las compras de cada código hasta el corte. Si falta el costo, se usa el promedio de las remisiones recibidas de Insumos a Central. Las devoluciones se descuentan de las unidades y ventas netas. El FCO selecciona códigos, pero las ventas no se atribuyen a una factura de compra concreta. No es ganancia neta.</div>
                 <div class="acc-costos-table-wrap">
                     <table class="table table-sm table-hover acc-costos-table">
                         <thead><tr>

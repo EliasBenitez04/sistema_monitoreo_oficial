@@ -102,6 +102,23 @@ class AccesoriosMovimientosTest extends TestCase
         return $this->get(route('accesorios.movimientos', $filtros + self::PERIODO))->assertOk();
     }
 
+    public function test_panel_y_movimientos_comparten_el_costo_al_corte(): void
+    {
+        $this->ingresar('ADMIN');
+        DB::connection()->getPdo()->sqliteCreateFunction("TO_CHAR", static fn ($date, $format) => substr($date, 0, 7), 2);
+        DB::connection()->getPdo()->sqliteCreateFunction("GREATEST", "max", 2);
+        $panel = $this->get(route('accesorios.index', self::PERIODO))->assertOk();
+        $panel->assertSee('Conciliación de inventario');
+        $audit = $panel->viewData('auditoria');
+        $this->assertEquals(0, $audit['diferencia']);
+        $this->assertEquals(16, $audit['positivo'] + $audit['negativo']);
+        $this->assertEquals(36000, $panel->viewData('costoEstimado'));
+        $this->assertEquals(280000, $panel->viewData('comprasFiltradas')->inversion);
+        $this->assertEquals(280000, $audit["brecha"]);
+        $this->assertEquals(20, $audit["comparacion"][0]["cantidad"]);
+        $this->assertEquals(192000, $audit['general']['saldo_gs']);
+    }
+
     public function test_general_conserva_apertura_y_ultimo_cierre_y_no_duplica_los_traslados(): void
     {
         $this->ingresar('ADMIN');
@@ -118,14 +135,14 @@ class AccesoriosMovimientosTest extends TestCase
         $this->assertSame(2, $total['ajuste']);
         $this->assertSame(16, $total['saldo']);
         $this->assertSame(1, $total['transito']);
-        $this->assertSame(62000.0, $total['enviadas_gs']);
+        $this->assertSame(72000.0, $total['enviadas_gs']);
         $this->assertSame(192000.0, $total['saldo_gs']);
         $this->assertSame(528000.0, $total['potencial']);
         $meses = $r->viewData('meses');
         $this->assertSame([18, 11, 17], array_column($meses, 'inicial'));
         $this->assertSame([11, 17, 16], array_column($meses, 'saldo'));
         $this->assertSame([5, 0, 1], array_column($meses, 'transito'));
-        $this->assertSame([110000.0, 204000.0, 192000.0], array_column($meses, 'saldo_gs'));
+        $this->assertSame([132000.0, 204000.0, 192000.0], array_column($meses, 'saldo_gs'));
         $this->assertSame(1, $r->viewData('sinDatos'));
         $this->assertSame(1, $r->viewData('articulos')->total());
         foreach (['2026-01-31', '2026-02-28', '2026-03-15'] as $corte) {

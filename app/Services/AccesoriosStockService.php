@@ -208,11 +208,9 @@ class AccesoriosStockService
         return trim($importado) ?: substr($clave, 2);
     }
 
-    /** Mismas remisiones y sucursales para el saldo histórico y el informe mensual. */
-    public function remisionesHasta(array $articuloIds, string $corte): iterable
+    /** Expresiones para consultas con alias r. */
+    public static function fechasEfectivas(): array
     {
-        // Los accesorios se vinculan por catálogo y pueden circular sin OT.
-        // Solo para abastecimiento confirmado de Insumos a Central (10 -> 1).
         // Aplicar el mismo criterio antes del corte y al agrupar por mes.
         $porCreacion = "r.cod_sucursal_salida = 10 AND r.cod_sucursal_destino = 1
             AND r.fecha_creacion IS NOT NULL AND r.fecha_recepcion IS NOT NULL
@@ -220,6 +218,17 @@ class AccesoriosStockService
         $emision = "CASE WHEN $porCreacion THEN r.fecha_creacion
             ELSE COALESCE(r.fecha_remision, r.fecha_creacion) END";
         $recepcion = "CASE WHEN $porCreacion THEN r.fecha_creacion ELSE r.fecha_recepcion END";
+
+        return [$emision, $recepcion];
+    }
+
+    /** Mismas remisiones y sucursales para el saldo histórico y el informe mensual. */
+    public function remisionesHasta(array $articuloIds, string $corte): iterable
+    {
+        // Los accesorios se vinculan por catálogo y pueden circular sin OT.
+        // Solo para abastecimiento confirmado de Insumos a Central (10 -> 1).
+        // Aplicar el mismo criterio antes del corte y al agrupar por mes.
+        [$emision, $recepcion] = self::fechasEfectivas();
 
         $filas = DB::table('ot_logistica_remisiones as r')
             ->whereIntegerInRaw('r.accesorio_articulo_id', $articuloIds)

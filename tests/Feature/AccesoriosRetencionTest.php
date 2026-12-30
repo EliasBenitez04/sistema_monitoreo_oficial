@@ -51,6 +51,9 @@ class AccesoriosRetencionTest extends TestCase
             $t->integer('cod_sucursal_destino');
             $t->string('sucursal_destino');
             $t->integer('cantidad');
+            $t->decimal('costo_unitario', 15, 2)->nullable();
+            $t->decimal('precio_venta', 15, 2)->nullable();
+            $t->string('estado')->default('EN_TRANSITO');
             $t->date('fecha_remision');
             $t->date('fecha_creacion')->nullable();
             $t->date('fecha_recepcion')->nullable();

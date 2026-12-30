@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Exports\AccesoriosMovimientosExport;
 use App\Exports\AccesoriosRetencionExport;
+use Illuminate\Support\Collection;
 use App\Services\AccesoriosMovimientosService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -404,16 +405,18 @@ class AccesoriosDashboardController extends Controller
         $ids = $catalogo->pluck('id')->all();
         $codigos = $catalogo->pluck('codigo')->all();
 
-        // Costo de referencia de TODAS las compras del artículo; el FCO no existe en ventas.
+        // Referencias por código al corte. El FCO solo restringe el universo de códigos.
         $costos = DB::table('accesorios_compras')
             ->whereIn('articulo_id', $ids)
+            ->where('fecha_envio', '<=', $hasta)->where('cantidad_compra', '>', 0)
             ->select('articulo_id')
             ->selectRaw('SUM(cantidad_compra) AS unidades')
             ->selectRaw('SUM(cantidad_compra * costo_unitario) AS inversion')
             ->selectRaw('SUM(cantidad_compra * precio_venta) AS venta_potencial')
             ->groupBy('articulo_id')->get()->keyBy('articulo_id');
 
-        $comprasFiltradas = DB::table('accesorios_compras')
+        $baseCompras = DB::table('accesorios_compras')
+            ->whereBetween('fecha_envio', [$desde, $hasta])->where('cantidad_compra', '>', 0)
             ->whereIn('articulo_id', $ids)
             ->when($fco !== '', function ($q) use ($fco) {
                 $q->where('fco_nro', $fco);
@@ -422,7 +425,9 @@ class AccesoriosDashboardController extends Controller
                 $q->where('fecha_envio', $fechaEnvio);
             })
             ->selectRaw('COUNT(*) AS documentos, COALESCE(SUM(cantidad_compra),0) AS unidades,
-                COALESCE(SUM(cantidad_compra*costo_unitario),0) AS inversion')->first();
+                COALESCE(SUM(cantidad_compra*costo_unitario),0) AS inversion');
+        $comprasFiltradas = (clone $baseCompras)->first();
+        $porCompra = $baseCompras->addSelect('articulo_id')->groupBy('articulo_id')->get()->keyBy('articulo_id');
 
         $baseVentas = null;
         $ventaPorCodigo = collect();
@@ -561,6 +566,8 @@ class AccesoriosDashboardController extends Controller
         // Se acumula desde el inicio histórico hasta "hasta"; "desde" filtra
         // las estadísticas comerciales, no recorta el saldo del inventario.
         $stockDatos = $stockServicio->calcular($ids, $hasta, $sucursal);
+        $informe = (new AccesoriosMovimientosService($stockServicio))->calcular($catalogo, $desde, $hasta, $sucursal);
+        $auditoria = $this->conciliar($informe, $stockDatos, $catalogo, $comprasFiltradas, $porCompra, $sucursal === '' && $fco === '' && $fechaEnvio === '');
         $retencion = $stockServicio->retencion($catalogo, $stockDatos, $hasta);
         $stockPorCodigo = $stockDatos['porCodigo'];
         $saldosSucursal = $stockDatos['porSucursal'];
@@ -578,9 +585,11 @@ class AccesoriosDashboardController extends Controller
         $pendientes = collect();
 
         if ($conRemisiones && count($ids)) {
+            [$emision, $recepcion] = \App\Services\AccesoriosStockService::fechasEfectivas();
             $baseRemisiones = DB::table('ot_logistica_remisiones as r')
                 ->whereIn('r.accesorio_articulo_id', $ids)
-                ->whereBetween('r.fecha_remision', [$desde, $hasta]);
+                ->where('r.cantidad', '>', 0)
+                ->whereRaw("($emision) <= ?", [$hasta]);
 
             if ($sucursal !== '') {
                 $baseRemisiones->where(function ($q) use ($aliasesSucursal, $codigoSucursalFiltro) {
@@ -605,29 +614,29 @@ class AccesoriosDashboardController extends Controller
                 AND (COALESCE(r.cod_sucursal_destino,0) > 0
                      OR BTRIM(COALESCE(r.sucursal_destino,'')) <> ''))";
 
-            $remisiones = (clone $baseRemisiones)->selectRaw("
+            $remisiones = (clone $baseRemisiones)->whereRaw("($emision) >= ?", [$desde])->selectRaw("
                 COALESCE(SUM(r.cantidad),0) AS movimientos,
-                COALESCE(SUM(CASE WHEN $distribucion AND r.fecha_recepcion <= ?
+                COALESCE(SUM(CASE WHEN $distribucion AND ($recepcion) <= ?
                     THEN r.cantidad ELSE 0 END),0) AS recibidas,
-                COALESCE(SUM(CASE WHEN r.fecha_recepcion IS NULL OR r.fecha_recepcion > ?
+                COALESCE(SUM(CASE WHEN ($recepcion) IS NULL OR ($recepcion) > ?
                     THEN r.cantidad ELSE 0 END),0) AS transito,
                 COALESCE(SUM(CASE WHEN $origenDeposito AND $destinoCentral
-                    AND r.fecha_recepcion <= ? THEN r.cantidad ELSE 0 END),0) AS deposito_central,
+                    AND ($recepcion) <= ? THEN r.cantidad ELSE 0 END),0) AS deposito_central,
                 COALESCE(SUM(CASE WHEN $distribucion
                     THEN r.cantidad ELSE 0 END),0) AS central_locales,
                 COUNT(DISTINCT COALESCE(r.serie,'') || '|' || COALESCE(r.numero_remision,'')
                     || '|' || COALESCE(CAST(r.cod_sucursal_destino AS TEXT),'')) AS documentos
             ", [$hasta, $hasta, $hasta])->first();
 
-            $pendientes = (clone $baseRemisiones)->where(function ($q) use ($hasta) {
-                $q->whereNull('r.fecha_recepcion')->orWhere('r.fecha_recepcion', '>', $hasta);
-            })
-                ->orderBy('r.fecha_remision')->orderBy('r.id')
+            $pendientes = (clone $baseRemisiones)
+                ->whereRaw("(($recepcion) IS NULL OR ($recepcion) > ?)", [$hasta])
+                ->orderByRaw("($emision) ASC")->orderBy('r.id')
                 ->limit(8)
                 ->get(['r.serie', 'r.numero_remision', 'r.codigo', 'r.cantidad',
                     'r.fecha_remision', 'r.sucursal_destino']);
         }
 
+        $remisiones->transito = $saldosSucursal->sum('en_transito');
         $ranking = collect();
         $conStock = $stockPorCodigo->isNotEmpty();
         $productosConStock = 0;
@@ -645,7 +654,8 @@ class AccesoriosDashboardController extends Controller
             $compradas = (int) ($c->unidades ?? 0);
             $unidades = (int) ($v->unidades ?? 0);
             $importe = (float) ($v->importe ?? 0);
-            $costoPromedio = $compradas > 0 ? (float) $c->inversion / $compradas : null;
+            $ref = $informe['costos'][$articulo->id];
+            $costoPromedio = $ref['costo_uds'] ? $ref['costo'] / $ref['costo_uds'] : null;
             $estimacion = $costoPromedio !== null ? $unidades * $costoPromedio : null;
             $margen = $estimacion !== null && $importe > 0
                 ? 100 * ($importe - $estimacion) / $importe : null;
@@ -751,7 +761,7 @@ class AccesoriosDashboardController extends Controller
         }
         if ((int) $remisiones->transito > 0) {
             $alertas[] = ['tipo' => 'info', 'titulo' => number_format((int) $remisiones->transito, 0, ',', '.') . ' unidades en tránsito documental',
-                'texto' => 'Remisiones sin fecha de recepción dentro del período seleccionado.'];
+                'texto' => 'Pendientes al corte, incluidas las emitidas antes del período.'];
         }
         if (!$ultimaVenta) {
             $alertas[] = ['tipo' => 'info', 'titulo' => 'Sin ventas de accesorios importadas',
@@ -780,10 +790,58 @@ class AccesoriosDashboardController extends Controller
             'remisiones', 'pendientes', 'sucursales', 'evolucion', 'agrupacion',
             'evolucionPeriodosCompletos', 'rankingCompleto',
             'rankingPagina', 'alertas', 'stockFuente', 'stockCorte', 'stockTotal',
-            'saldosSucursal', 'stockDatos', 'retencion',
+            'saldosSucursal', 'stockDatos', 'retencion', 'auditoria',
             'productosCriticos', 'productosReponer', 'productosConStock',
             'gananciaEstimada', 'costoEstimado', 'margenEstimado', 'ticketPromedio',
             'coberturaGlobal', 'ultimaVenta', 'conVentas', 'conStock', 'conRemisiones'
         );
+    }
+
+    private function conciliar(array $informe, array $stock, Collection $catalogo, object $compras, Collection $porCompra, bool $comparable): array
+    {
+        $general = $informe['general'];
+        $positivo = $negativo = 0;
+        $faltantes = $detalle = [];
+        $codigos = $catalogo->pluck('codigo', 'id');
+        foreach ($stock['detalle'] as $id => $locales) {
+            foreach ($locales as $local) {
+                $positivo += max(0, $local->saldo);
+                $negativo += min(0, $local->saldo);
+                if ($local->saldo < 0 || $local->ajuste) {
+                    $faltantes[] = ['codigo' => $codigos[$id], 'local' => $local];
+                }
+            }
+        }
+        $diferencia = 0.0;
+        foreach ($informe['articulos'] as $fila) {
+            $id = $fila['articulo']->id;
+            $ref = $informe['costos'][$id];
+            $unitario = $ref['costo_uds'] ? $ref['costo'] / $ref['costo_uds'] : null;
+            $unidades = $fila['inicial'] + $fila['entradas'] - $fila['salidas'] + $fila['internos']
+                + $fila['ajuste'] - $fila['ventas'] - ($stock['porCodigo'][$id]->saldo ?? 0);
+            $campos = ['inicial_gs', 'entradas_gs', 'salidas_gs', 'internos_gs', 'ajuste_gs', 'saldo_gs'];
+            $importe = ($fila['ventas'] && $unitario === null) || in_array(null, array_intersect_key($fila, array_flip($campos)), true)
+                ? null : round($fila['inicial_gs'] + $fila['entradas_gs'] - $fila['salidas_gs']
+                    + $fila['internos_gs'] + $fila['ajuste_gs'] - $fila['ventas'] * $unitario - $fila['saldo_gs'], 2);
+            $diferencia = $importe === null || $diferencia === null ? null : $diferencia + $importe;
+            $detalle[] = compact('fila', 'ref', 'unitario', 'unidades', 'importe');
+        }
+        $brecha = $comparable && $general['entradas_gs'] !== null
+            ? $compras->inversion - $general['entradas_gs'] : null;
+        $comparacion = [];
+        if ($comparable) {
+            $movimientos = collect($informe['articulos'])->keyBy(fn ($fila) => $fila['articulo']->id);
+            foreach ($codigos as $id => $codigo) {
+                $compra = $porCompra->get($id);
+                $mov = $movimientos->get($id);
+                $cantidad = ($compra->unidades ?? 0) - ($mov['entradas'] ?? 0);
+                $gs = $mov && $mov['entradas_gs'] === null ? null
+                    : ($compra->inversion ?? 0) - ($mov['entradas_gs'] ?? 0);
+                if ($cantidad || $gs === null || abs($gs) >= 0.5) {
+                    $comparacion[] = compact('codigo', 'cantidad', 'gs');
+                }
+            }
+        }
+        return compact('comparacion', 'general', 'positivo', 'negativo', 'faltantes', 'detalle', 'diferencia', 'brecha');
     }
 }

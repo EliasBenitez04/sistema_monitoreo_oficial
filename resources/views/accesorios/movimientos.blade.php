@@ -145,7 +145,7 @@
                     <p>El saldo documental incluye el historial anterior al período. Cada mes parte del cierre anterior. Las ventas descuentan las notas de crédito.</p>
                     <p>Las entradas se cuentan al recibir desde fuera del grupo elegido, y las salidas al remitir hacia fuera. Un traslado interno descuenta en origen al salir y suma en destino al recibirse. Si se completa en el mismo mes su efecto es cero.</p>
                     <p>Enviadas muestra las remisiones de Central a los locales elegidos. En tránsito incluye lo que falta recibir en las sucursales seleccionadas, incluso de meses anteriores. Ambas columnas son informativas.</p>
-                    <p>Ventas muestra la facturación neta real. Los movimientos se valoran al costo promedio ponderado de las compras del código hasta cada cierre mensual. La venta posible usa el precio promedio ponderado y solo saldos positivos por código. «Sin valor» indica que falta una referencia para calcular el monto completo.</p>
+                    <p>Ventas muestra la facturación neta real. Los movimientos se valoran al costo promedio ponderado de las compras del código hasta el corte del informe. Se aplica el mismo costo a todos los meses. Si falta costo o precio se usa la referencia de remisiones recibidas de Insumos a Central. La venta posible usa el precio promedio ponderado y solo saldos positivos por código. «Sin valor» indica que falta una referencia para calcular el monto completo.</p>
                 </details>
             </div>
         </section>

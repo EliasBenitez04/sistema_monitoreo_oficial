@@ -51,7 +51,7 @@ class AccesoriosMovimientosHoja extends DefaultValueBinder implements FromArray,
             ['Accesorios · ' . $this->titulo],
             [$this->filtros],
             [$this->conVentas
-                ? 'Ventas netas a importe real. Venta posible a precio promedio. Otros importes a costo promedio de compra al cierre de cada mes. Una celda de monto vacía indica falta de referencia.'
+                ? 'Ventas netas a importe real. Venta posible a precio promedio. Otros importes a costo promedio de compra al corte del informe, con respaldo de remisiones. Una celda de monto vacía indica falta de referencia.'
                 : 'Sin tabla de ventas. El saldo documental está incompleto.'],
             $cabecera,
         ];
